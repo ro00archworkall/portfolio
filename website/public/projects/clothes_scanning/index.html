@@ -1,0 +1,1311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clothes Scanning_David Roush</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Space+Mono:wght@700&display=swap" rel="stylesheet">
+<style>
+  /* Colors and type are taken from the room radio indexing (RFID) page of the
+     portfolio site: white page, near-black text, one blue for outlines and
+     controls, Space Mono for the title, Courier New for headings and numbers,
+     Inter for sentences. */
+  :root { --ink: #1a1a1a; --blue: #5a7fa8; --mono: 'Courier New', Courier, monospace; }
+  body { margin: 0; background: #ffffff; color: var(--ink); font-family: Inter, sans-serif; font-size: 16px; line-height: 1.6; }
+  main { margin: 0; padding: 0 24px 64px; }
+
+  /* The top band, copied from the RFID page. */
+  .band { position: relative; border-bottom: 1.5px solid var(--blue); }
+  .stripe { overflow: hidden; }
+  .stripe .row { display: flex; gap: 1px; margin-bottom: 1px; }
+  .stripe .row:last-child { margin-bottom: 0; }
+  .stripe img, .stripe .blank { height: 68px; width: 68px; flex: none; display: block; }
+  /* The blank squares take three garment colors measured from the project's
+     own finished cut-outs: the gold shirt, the navy shorts, the red trousers. */
+  .stripe .b0 { background: #10283f; } .stripe .b1 { background: #a1783b; } .stripe .b2 { background: #9d2b3c; }
+  .band::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: rgba(26,26,26,.6); }
+  .title { z-index: 1; position: absolute; inset: 0; padding: 0 24px; display: flex; align-items: flex-start; pointer-events: none; }
+  h1 { font-family: 'Space Mono', monospace; font-size: min(35px, 2.6vw); font-weight: 700; letter-spacing: .1em; line-height: 1.4; margin: 0; color: #ffffff; }
+  /* The title stands on the seam between the band's two rows: the top row is
+     68 px tall, and this offset puts the letters' feet just above its lower edge. */
+  .title h1 { margin-top: 28px; }
+
+  .concept p { margin: 0; }
+  /* Under the band, two columns: the telling takes what is left, the showing
+     is as wide as the scene. The scene touches the band above it and the
+     page's right edge. Narrow screens stack. */
+  .top { --scene-width: 56vw; display: grid; grid-template-columns: minmax(0, 1fr) var(--scene-width); gap: 32px; align-items: start; }
+  @media (max-width: 1000px) { .top { --scene-width: 100%; grid-template-columns: 1fr; } }
+  .telling { padding-top: 24px; }
+  .scene { position: relative; }
+  /* The page has three vertical edges: its left margin, the column line (the
+     left of .showing) and its right margin. Everything in the right column
+     runs from the column line to the right margin. The scene is shifted left
+     by the script so the rack's bar starts on the column line. */
+  .showing { position: relative; min-width: 0; }
+  .showingTitle { position: absolute; left: 0; top: 24px; z-index: 2; margin: 0; pointer-events: none; }
+  body.showingResults .showingTitle { display: none; }
+  body.showingResults .scene { margin-left: 0 !important; width: auto !important; }
+  h2 { font-family: var(--mono); font-size: 18px; font-weight: 700; letter-spacing: .1em; margin: 0 0 12px 0; }
+
+  /* The closet's label and buttons, over the scene. */
+  #closetButtons { position: absolute; font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+  /* The rack's control is one small hairline box: arrow, count, arrow. */
+  #closetButtons { display: flex; align-items: stretch; gap: 1px; background: var(--ink); border: 1px solid var(--ink); box-sizing: border-box; margin-top: 6px; }
+  #closetButtons button { margin: 0; padding: 2px 10px; border: 0; }
+  #closetCount { flex: 1; background: #ffffff; display: flex; align-items: center; justify-content: center; }
+
+  #steps { margin: 10px 0 0 0; }
+  #timelineBox { margin: -1px 0 0 0; }   /* its top line lies on the line above it */
+  /* The timeline shrinks to its column's width when the column is narrower. */
+  #timeline { max-width: 100%; height: auto !important; }
+  #connector { display: none; }
+  .piece canvas { max-width: 100%; height: auto !important; }
+  /* The results panel: one hairline grid. Cells are white and the 1 px gaps
+     between them show the ink behind, so every part touches its neighbour.
+     One size of Courier throughout. */
+  #results { display: none; margin: 24px 0 0 0; border: 1px solid var(--ink); border-bottom: 0; background: var(--ink);
+             gap: 1px; font-family: var(--mono); font-size: 12px; line-height: 1.5; }
+  body.showingResults #results { display: grid; }
+  body.showingResults #stage, body.showingResults #closetButtons, body.showingResults #steps { display: none; }
+  body.showingResults #timelineBox { margin-top: 0; }
+  #results > * { background: #ffffff; margin: 0; }
+  /* The header is a row of cells too; its buttons fill their cells. */
+  .resultHead { display: flex; align-items: stretch; gap: 1px; background: var(--ink) !important; font-weight: 700; letter-spacing: .1em; }
+  .resultHead > * { background: #ffffff; padding: 8px 12px; display: flex; align-items: center; }
+  .resultHead button { margin: 0; border: 0; padding: 0 14px; font-size: 12px; background: var(--blue); color: #ffffff; opacity: 1; }
+  .resultHead button:disabled { background: #ffffff; color: var(--blue); opacity: 1; cursor: default; }
+  .resultHead .fill { flex: 1; }
+  .resultHead > * { box-sizing: border-box; flex: none; }
+  .resultHead .which { flex: 1; justify-content: center; padding: 0 2px; white-space: nowrap; }                                          /* with its arrows, over MEASURE */
+  .resultHead button { width: 36px; padding: 0; justify-content: center; }
+  .resultHead .panelTitle { font-size: 18px; width: var(--c-frames); }                              /* over the frames */
+  .resultHead .state { width: calc(var(--c-stage) + var(--c-for)); white-space: normal; }     /* over STAGE and CHECKS FOR */
+  .resultHead .again { width: calc(var(--c-rule) + var(--c-result)); }                             /* over RULE and RESULT */
+  .stopMark { width: 14px; height: 14px; border: 2px solid var(--ink); box-sizing: border-box; position: relative; flex: none; }
+  .stopMark::after { content: ''; position: absolute; left: 3px; top: 3px; width: 4px; height: 4px; background: var(--ink); }
+  .resultNone { padding: 16px 10px; font-family: Inter, sans-serif; font-size: 16px; }
+  .resultBody { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px; background: var(--ink) !important; }
+  /* The final image is the largest thing here, at the left; the three
+     working frames are stacked beside it at a third of its width. */
+  .resultFrames { display: grid; grid-template-columns: 216px 72px; grid-template-rows: auto 1fr; gap: 1px; background: var(--ink) !important; }
+  .resultFrames .column { display: flex; flex-direction: column; gap: 1px; background: var(--ink); }
+  .resultFrames .column > * { background: #ffffff; }
+  .resultFrames .column .fill { flex: 1; }
+  .resultFrames .final canvas { width: 216px !important; height: 384px !important; image-rendering: pixelated; }
+  .resultFrames .working canvas { width: 72px !important; height: 128px !important; }
+  .resultFrames .working .caption { padding: 4px 6px; }
+  /* In the results the table does not fill its cell's height, so its lines
+     are drawn as cell borders and the space below it stays white. */
+  .resultBody > .resultLines { background: #ffffff; gap: 0; }
+  .resultLines.checks > span { border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); }
+  .resultLines.checks > span:nth-child(6n) { border-right: 0; }
+  .resultFrames .rest { grid-column: 1 / -1; }
+  .resultFrames .caption { display: flex; align-items: flex-end; }
+  .resultFrames > * { background: #ffffff; }
+  .resultFrames .caption { padding: 4px 8px; font-weight: 700; }
+  .resultFrames canvas { background: #ffffff; }
+  /* The output has no background; a checked ground is the usual sign for that. */
+  .resultFrames canvas.output { background-image: linear-gradient(45deg, #e6e6e6 25%, transparent 25%, transparent 75%, #e6e6e6 75%), linear-gradient(45deg, #e6e6e6 25%, transparent 25%, transparent 75%, #e6e6e6 75%);
+                                background-size: 12px 12px; background-position: 0 0, 6px 6px; }
+  .resultLines { align-content: start; }
+  canvas { display: block; }
+  #stage { cursor: grab; touch-action: none; }
+
+  /* One step, as a strip under the scene with a hairline above it. From the
+     left: the shutter (one square button that starts the recording and, at
+     any step, stops it) and its word; a box that is checked off when the
+     step's task is done; what to do; then, at the right, the step count in
+     the top corner with Next under it. Only the current step is on the page. */
+  .step { display: none; }
+  .step.current { display: block; }
+  /* The same hairline grid as the results panel: the strip's cells are white
+     and the 1 px gaps show the ink behind. The Record button and the check
+     box are not objects inside cells: each is a square cell of the grid. */
+  .bar { display: flex; align-items: stretch; gap: 1px; background: var(--ink); border: 1px solid var(--ink); min-height: 54px; }   /* two lines of instruction */
+  .bar > * { background: #ffffff; }
+  .bar .action, .bar .forward { display: flex; align-items: stretch; gap: 1px; background: var(--ink); }
+  .bar .task { margin: 0; flex: 1; display: flex; align-items: center; padding: 6px 12px; line-height: 1.35; }
+  .bar button { margin: 0; flex: none; }
+  .bar .count { display: flex; align-items: center; justify-content: center; width: var(--c-rule); background: #ffffff; padding: 0; font-family: var(--mono); font-size: 11px; letter-spacing: .1em; }
+  .bar .next { border: 0; padding: 0; width: var(--c-result); }
+  .pauseNote { display: none; font-size: 13px; margin: 0; border: 1px solid var(--ink); border-top: 0; padding: 6px 12px; }
+  body.paused .pauseNote { display: block; }
+  .step > .reading { border: 1px solid var(--ink); border-top: 0; }
+  /* The shutter: a square cell, red all over. While recording it is white
+     with a blinking red square in its middle. */
+  /* It carries its own label, RECORD or STOP, so it reads as the button. */
+  #shutter { width: var(--c-stage); padding: 0; background: #c8372d; border: 0; position: relative; color: #ffffff;
+             font-family: var(--mono); font-size: 13px; font-weight: 700; letter-spacing: .1em; }
+  /* Every control is a filled cell: it stays red while recording and its
+     label changes to STOP. */
+  #shutterWord { display: flex; align-items: center; background: #ffffff; padding: 0 12px; font-family: var(--mono); font-size: 13px; font-weight: 700; letter-spacing: .1em; white-space: nowrap; width: var(--c-for); box-sizing: border-box; }
+  body.recording #shutterWord { color: #c8372d; }
+  body.paused #shutterWord { color: var(--ink); }
+  @keyframes blink { 50% { opacity: 0; } }
+  /* The check: a square cell, empty until the step's task is done, then
+     green with a white tick. */
+  .bar .checkWrap { display: flex; align-items: stretch; }   /* gives the square a known height to take its width from */
+  .check { width: 54px; position: relative; background: #ffffff; }
+  .check.done { background: var(--green, #1d9e75); }
+  .check.done::after { content: ''; position: absolute; left: 50%; top: 50%; width: 6px; height: 13px; margin: -9px 0 0 -4px; border: solid #ffffff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+
+  /* The indicator line: decision block, stage number, rule notes. */
+  /* The check table: six columns, the same wherever it appears. */
+  /* One set of column widths for the page. The check table's columns are
+     fixed, and the cells of the row above a table (the strip, or the
+     results header) are sized from the same widths, so every vertical line
+     either continues the one above it or stands well clear of it.
+     --c-stage is set by the script to the timeline's label column. */
+  :root { --c-stage: 100px; --c-for: 190px; --c-value: 64px; --c-rule: 88px; --c-result: 72px; }
+  /* The results table is tighter than the one under the strip, to leave
+     room for the large final image beside it. */
+  #results { --c-stage: 52px; --c-for: 134px; --c-value: 56px; --c-rule: 80px; --c-result: 64px; --c-frames: 289px; }
+  #results .checks > span { padding: 3px 6px; }
+  .checks { display: grid; grid-template-columns: var(--c-stage) var(--c-for) minmax(0, 1fr) var(--c-value) var(--c-rule) var(--c-result); gap: 1px; background: var(--ink);
+            font-family: var(--mono); font-size: 12px; line-height: 1.5; }
+  .checks > span { background: #ffffff; padding: 3px 10px; white-space: nowrap; overflow: hidden; }
+  .checks .head { font-weight: 700; letter-spacing: .1em; }
+  .checks .for { font-weight: 700; }
+  .checks .right { text-align: right; }
+  .checks .pass { background: var(--green, #1d9e75); color: #ffffff; font-weight: 700; }
+  .checks .fail { background: #c8372d; color: #ffffff; font-weight: 700; }
+
+  #status { display: none; }
+  .piece { display: flex; align-items: flex-start; margin-bottom: 24px; }
+  /* Buttons look like the RFID page's dropdown: white, 1.5 px blue outline. */
+  button:disabled { opacity: .35; cursor: default; }
+  button { font-family: var(--mono); font-size: 13px; color: var(--blue); background: #ffffff;
+           border: 1.5px solid var(--blue); border-radius: 0; padding: 6px 12px; margin: 16px 8px 0 0; cursor: pointer; }
+  /* Next and the rack's arrows: solid blue, white inside. */
+  button.next, #closetButtons button { background: var(--blue); color: #ffffff; }
+
+  /* The entry state: the interface as it is, under a grey sheet with one
+     line of text. The sheet's left, right and bottom edges fade out, as the
+     scene's do, and a click fades the whole sheet away. */
+  #entrySheet { position: absolute; top: -16px; bottom: 0; left: -32px; right: -24px; z-index: 50; background: rgba(0, 0, 0, .6); cursor: pointer;
+                display: flex; align-items: flex-start; justify-content: center; border: 0; padding: 0;
+                opacity: 0; pointer-events: none; transition: opacity .5s;
+                -webkit-mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent), linear-gradient(to bottom, #000 80%, transparent);
+                -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent), linear-gradient(to bottom, #000 80%, transparent); mask-composite: intersect; }
+  body.entry #entrySheet { opacity: 1; pointer-events: auto; }
+  #entrySheet span { margin-top: 220px; color: #ffffff; font-family: var(--mono); font-size: 20px; font-weight: 700; letter-spacing: .14em; }
+</style>
+</head>
+<body class="entry">
+
+<!-- The band across the top, built like the RFID page's: two rows of square
+     project pictures (diagnostic figures, finished cut-outs, pixel garments;
+     none showing a person) with
+     blank colored squares between, darkened so the white title reads. The
+     pictures are made by band/make_band.py from the real project. -->
+<header class="band">
+  <div class="stripe"><div class="row"><img src="band/diagnostic_01.jpg" alt=""><img src="band/final_vid5_1_f0152.jpg" alt=""><img src="band/diagnostic_02.jpg" alt=""><span class="blank b0"></span><img src="band/pixel_testvid1_f309.jpg" alt=""><img src="band/diagnostic_03.jpg" alt=""><img src="band/final_vid5_2_f0558.jpg" alt=""><img src="band/diagnostic_04.jpg" alt=""><img src="band/pixel_testvid1_f558.jpg" alt=""><img src="band/diagnostic_05.jpg" alt=""><span class="blank b1"></span><img src="band/final_vid5_3_f0973.jpg" alt=""><img src="band/diagnostic_06.jpg" alt=""><img src="band/pixel_testvid1_f875.jpg" alt=""><img src="band/diagnostic_07.jpg" alt=""><img src="band/final_vid5_4_f1281.jpg" alt=""><img src="band/diagnostic_08.jpg" alt=""><img src="band/pixel_testvid2_f1163.jpg" alt=""><span class="blank b2"></span><img src="band/diagnostic_09.jpg" alt=""><img src="band/final_vid5_5_f1644.jpg" alt=""><img src="band/diagnostic_10.jpg" alt=""><img src="band/pixel_testvid2_f367.jpg" alt=""><img src="band/diagnostic_11.jpg" alt=""><img src="band/final_vid6_2_f1045.jpg" alt=""><span class="blank b0"></span><span class="blank b1"></span><span class="blank b2"></span></div><div class="row"><img src="band/diagnostic_12.jpg" alt=""><span class="blank b0"></span><img src="band/pixel_testvid2_f629.jpg" alt=""><img src="band/diagnostic_13.jpg" alt=""><img src="band/final_vid6_5_f2527.jpg" alt=""><img src="band/diagnostic_14.jpg" alt=""><img src="band/pixel_testvid2_f907.jpg" alt=""><img src="band/diagnostic_15.jpg" alt=""><span class="blank b1"></span><img src="band/final_vid8_10_f5229.jpg" alt=""><img src="band/diagnostic_16.jpg" alt=""><img src="band/pixel_testvid3_f1208.jpg" alt=""><img src="band/diagnostic_17.jpg" alt=""><img src="band/final_vid8_4_f2511.jpg" alt=""><img src="band/diagnostic_18.jpg" alt=""><span class="blank b2"></span><img src="band/pixel_testvid3_f1589.jpg" alt=""><img src="band/diagnostic_19.jpg" alt=""><img src="band/final_vid8_7_f3729.jpg" alt=""><img src="band/diagnostic_20.jpg" alt=""><img src="band/pixel_testvid3_f1810.jpg" alt=""><img src="band/pixel_testvid3_f415.jpg" alt=""><span class="blank b0"></span><img src="band/pixel_testvid3_f924.jpg" alt=""><img src="band/pixel_video4_f234.jpg" alt=""><span class="blank b1"></span><span class="blank b2"></span><span class="blank b0"></span></div></div>
+  <div class="title"><h1>Clothes scanner</h1></div>
+</header>
+
+<main>
+<!-- Under the band: the telling on the left (the concept, then the current
+     step), the showing on the right (closet, figure and room, then the
+     timeline). The right side runs to the page's right edge. -->
+<div class="top">
+  <div class="telling">
+<section class="concept">
+  <h2>Concept</h2>
+  <p>This project produces the code and underlying algorithms that let a user record one video of themselves holding up a series of garments, and receive an image of each garment on a transparent background. Rather than rely on a single complex machine learning model, I broke the scanning process into steps, each simple enough that a small algorithm can produce its output. Off-the-shelf models provide the figures, such as how far away each pixel is and which pixels are a person, and plain rules use those figures to make every decision. One step, for example, measures the shape of the notches that hands leave in a garment's outline, to decide which pixels to rebuild as garment and which were never garment at all. A segmented, discrete process is easy to follow, and it serves as a skeleton: any step can be swapped for a more robust method, or keep its method with thresholds tuned on more data.</p>
+</section>
+  </div>
+  <div class="showing">
+    <button id="entrySheet" onclick="document.body.classList.remove('entry')"><span>CLICK TO SIMULATE</span></button>
+    <h2 class="showingTitle">Simulator</h2>
+    <div class="scene">
+      <canvas id="stage"></canvas>
+      <!-- The rack's two buttons sit over the scene, placed by the script
+           under the rack drawn in the scene. -->
+      <div id="closetButtons">
+        <button id="closetBack" aria-label="Previous garment">&lt;</button>
+        <span id="closetCount"></span>
+        <button id="closetOn" aria-label="Next garment">&gt;</button>
+      </div>
+      <!-- When the recording stops, the still frames take over the scene's
+           box: one piece at a time, with "<" and ">" to change piece. -->
+      <div id="results"></div>
+    </div>
+    <!-- The control bar, directly under the scene: Record or Stop, the step
+         number, what to do, and Next; then the step's indicator line. Built
+         by the script from the STEPS list. -->
+    <div id="steps"></div>
+    <div id="status"></div>
+    <!-- The box crops the timeline to the rows explained so far. -->
+    <div id="timelineBox" style="overflow: hidden;"><canvas id="timeline"></canvas></div>
+    <canvas id="connector"></canvas>
+  </div>
+</div>
+
+</main>
+
+<!-- The wide photo around the camera. -->
+<script src="surround_data.js"></script>
+<script src="room_lines.js"></script>
+
+<!-- Load the built C++. The time is added to the address so the browser never
+     reuses an old copy after a rebuild. -->
+<script>document.write('<script src="sim_web.js?' + Date.now() + '"><\/script>');</script>
+<script>
+// This script only draws, tracks the mouse and runs the clock. Every decision
+// comes from the C++, reached through the functions in web_bridge.cpp
+// (underscore in front).
+
+let PIXEL = 4;          // size of one pseudo-pixel of the live scene on screen, in screen pixels;
+                        // set by sizeScene() so it is a whole number of the display's own pixels
+const STILL_PIXEL = 2;  // the same, in the still frames below the timeline
+let CELL = 2;           // width of one timeline column on screen, in screen pixels; set by
+                        // fitTimeline() so the timeline fills its column. Too narrow
+                        // for a character, so each sample is drawn as a filled or empty cell.
+const TEXT_SIZE = 10;   // size of the text drawn on the canvases
+
+// The timeline: a label column on the left, then one column per sample. A
+// recording fills it left to right and stops by itself when it is full.
+const TIMELINE_LABEL_WIDTH = 100;
+const TIMELINE_COLUMNS = 360;             // the longest recording, in samples (60 seconds)
+let TIMELINE_WIDTH = TIMELINE_LABEL_WIDTH + TIMELINE_COLUMNS * CELL;   // set by fitTimeline()
+// Its rows, top to bottom, with their top edge and height in screen pixels.
+const TEXT_ROW = 18, BAR_ROW = 54;
+const ROW_1A   = { label: '01 near object', top: 0,                       height: TEXT_ROW };
+const ROW_1B   = { label: '02 sighting',    top: TEXT_ROW,                height: TEXT_ROW };
+const ROW_MOVE = { label: '03 movement',     top: 2 * TEXT_ROW,            height: BAR_ROW };
+const ROW_1C   = { label: '03 segment',     top: 2 * TEXT_ROW + BAR_ROW,  height: TEXT_ROW };
+const ROW_2    = { label: '08 held garment', top: 3 * TEXT_ROW + BAR_ROW,  height: TEXT_ROW };
+const TIMELINE_ROWS = [ROW_1A, ROW_1B, ROW_MOVE, ROW_1C, ROW_2];
+const TIMELINE_HEIGHT = ROW_2.top + ROW_2.height;
+const CONNECTOR_HEIGHT = 22;
+
+// Over how many pseudo-pixels from the photo's edge the surround fades to white.
+// ---- how the room is drawn (chosen on the style contact sheets, 2026-12-19) ----
+// Towards its left, right and bottom edges the photo breaks into bigger, paler
+// blocks and hands over to a line drawing of itself. Sizes in pseudo-pixels.
+const ROOM_BLOCK = 2;                  // the room's own grain: 2 by 2 pseudo-pixels per block
+const BLEND_BAND = 34;                 // width of the handover from photo to drawing
+const LINE_OVERSHOOT = 2;              // how far a drawn line runs past its end
+const LENGTH_NEEDED_PER_COLUMN = 0.2;  // how fast the drawing simplifies past the photo's edge
+// How many pseudo-pixel columns of the photo's left side give way to the
+// drawing, leaving room for the rack and the waiting figure.
+const PHOTO_CROP_LEFT = 48;
+// The clothes rack: a bar on two legs with feet, and a hook the garment hangs
+// from. It stands in the drawn part of the room, in stage pseudo-pixels.
+const RACK = { left: 5, right: 59, top: 30, bottom: 117, legInset: 2, footReach: 4, hookDrop: 3 };
+const RACK_HALO = 2;                   // clear margin around the rack, so it stands in front of the room's lines
+// Where the figure waits before walking in: between the closet and the room.
+const PERSON_WAIT_LEFT = 62;
+
+// The still frames: four panels side by side, each one camera view, with a
+// strip above for their labels.
+// A frame's caption is the stage it is the result of.
+// The first is a frame of the segment as stage 03 left it, before any of
+// stages 04 to 11 has touched it.
+const PANEL_LABELS = ['STAGE 03', 'STAGE 04', 'STAGE 09', 'STAGE 11'];
+const PANEL_LABEL_HEIGHT = 16;
+
+// Where the two movable things are, in stage coordinates (pseudo-pixels).
+// Both start off camera. The person only moves sideways; their feet stay on
+// the floor. Sizes are read from the C++ once the simulator has loaded.
+const garment = { left: 1, top: 0, width: 0, height: 0 };
+const person  = { left: 1, top: 0, width: 0, height: 0 };
+
+// The portfolio site's colors.
+const BLACK = '#1a1a1a', RED = '#c8372d', GREEN = '#1d9e75', BLUE = '#5a7fa8';
+
+const BACKGROUND = 0, GARMENT = 4;   // the first and last entries of the Material list in sim.hpp
+// The C++ hands a color over as one number: red * 65536 + green * 256 + blue.
+// Turn it into the '#rrggbb' text a canvas wants.
+function colorText(packedColor) { return '#' + packedColor.toString(16).padStart(6, '0'); }
+const DOTTED = [1, 3];   // 1 pixel drawn, 3 skipped
+
+// Size a canvas in screen pixels and return its drawing tool.
+function prepareCanvas(id, width, height) {
+  const canvas = document.getElementById(id);
+  const sharpness = window.devicePixelRatio || 1;
+  canvas.style.width = width + 'px';
+  canvas.style.height = height + 'px';
+  canvas.width = width * sharpness;
+  canvas.height = height * sharpness;
+  const pen = canvas.getContext('2d');
+  pen.scale(sharpness, sharpness);
+  pen.font = TEXT_SIZE + 'px Courier, Consolas, monospace';
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  pen.lineWidth = 1;
+  return pen;
+}
+
+// Fill one pseudo-pixel, with no gap between it and its neighbours. `size` is
+// the pseudo-pixel's size on screen; `originX` and `originY` are where
+// column 0, row 0 sits.
+function fillCell(pen, column, row, color, size = PIXEL, originX = 0, originY = 0) {
+  pen.fillStyle = color;
+  pen.fillRect(originX + column * size, originY + row * size, size, size);
+}
+
+// Draw one character centred on a point.
+function drawSymbol(pen, symbol, centreX, centreY, color) {
+  pen.fillStyle = color;
+  pen.fillText(symbol, centreX, centreY);
+}
+
+// Draw a 1-pixel straight line, solid or dotted. The half pixel keeps it sharp.
+function drawLine(pen, fromX, fromY, toX, toY, dotted) {
+  pen.strokeStyle = BLACK;
+  pen.setLineDash(dotted ? DOTTED : []);
+  pen.beginPath();
+  pen.moveTo(fromX + 0.5, fromY + 0.5);
+  pen.lineTo(toX + 0.5, toY + 0.5);
+  pen.stroke();
+  pen.setLineDash([]);
+}
+
+// Draw a 1-pixel rectangle outline, solid or dotted.
+function drawOutline(pen, left, top, width, height, dotted) {
+  pen.strokeStyle = BLACK;
+  pen.setLineDash(dotted ? DOTTED : []);
+  pen.strokeRect(left + 0.5, top + 0.5, width - 1, height - 1);
+  pen.setLineDash([]);
+}
+
+// Write one stage's line. Every line has the same form:
+//   [DECISION]  number  name value sign threshold  name value sign threshold
+// The decision is white on a solid green (passed) or red (failed) block, and
+// touches the camera box. Each rule note is green or red text. A decision
+// passed as null is not judged yet, and is drawn in the accent blue.
+// A rule given as { text: '...' } is a plain note, written in black.
+// ---- The page's text, by type ----
+// Every piece of text on the page is one of five types, each with one fixed
+// format: an instruction (a sentence, in the strip only), a state (one word
+// from RECORDER_STATES), a check (a row of the check table), a timeline row
+// label, or a frame caption. Nothing else is written anywhere.
+const RECORDER_STATES = { ready: 'READY', recording: 'REC', paused: 'PAUSED', stopped: 'STOPPED' };
+
+// The stages. The keys are the real pipeline's stage codes, which the code
+// keeps using. The page shows a two-digit number, in the order the stages
+// run on the page, and the one thing the stage checks for.
+const STAGE_NAMES = {
+  '1a': { number: '01', title: 'Near object' },
+  '1b': { number: '02', title: 'Sighting' },
+  '1c': { number: '03', title: 'Movement burst' },
+  '3a': { number: '04', title: 'Person' },
+  '3b': { number: '05', title: 'Nearest surface' },
+  '3c': { number: '06', title: 'Draped edges' },
+  '2a': { number: '07', title: 'Stillness' },
+  '2b': { number: '08', title: 'Held garment' },
+  '3d': { number: '09', title: 'Outline agreement' },
+  '5 ': { number: '10', title: 'Duplicate' },
+  '4 ': { number: '11', title: 'Mirror' },
+};
+
+// The check table. Every check on the page is a row of the same six cells:
+//   STAGE  CHECKS FOR  MEASURE  VALUE  RULE  RESULT
+// A stage with several measures has one row per measure; its number and
+// name are written on its first row only. RESULT says only whether VALUE
+// meets RULE: PASS or FAIL. A measure with no rule has an empty RULE and
+// RESULT. A rule is { name, value } or { name, value, sign, threshold, passed }.
+const CHECK_HEADERS = ['STAGE', 'CHECKS FOR', 'MEASURE', 'VALUE', 'RULE', 'RESULT'];
+function checkCell(table, text, className) {
+  const cell = document.createElement('span');
+  cell.textContent = text;
+  if (className) cell.className = className;
+  table.appendChild(cell);
+}
+function startChecks(table) {
+  table.textContent = '';
+  table.classList.add('checks');
+  CHECK_HEADERS.forEach(function (header) { checkCell(table, header, 'head' + (header === 'VALUE' || header === 'RULE' ? ' right' : '')); });
+}
+function appendChecks(table, stageCode, rules) {
+  const stage = STAGE_NAMES[stageCode];
+  rules.forEach(function (rule, index) {
+    const hasRule = rule.sign !== undefined;
+    checkCell(table, index === 0 ? stage.number : '');
+    checkCell(table, index === 0 ? stage.title : '', 'for');
+    checkCell(table, rule.name);
+    // A waiting rule shows what will be measured and the rule, with no value
+    // and no result yet.
+    const judged = hasRule && !rule.waiting;
+    checkCell(table, rule.waiting ? '' : String(rule.value), 'right');
+    checkCell(table, hasRule ? (rule.sign + ' ' + rule.threshold).trim() : '', 'right');
+    checkCell(table, judged ? (rule.passed ? 'PASS' : 'FAIL') : '', judged ? (rule.passed ? 'pass' : 'fail') : '');
+  });
+}
+// One stage's checks alone, with the header: used under the strip.
+function showReading(lineOrId, stageCode, rules) {
+  const table = typeof lineOrId === 'string' ? document.getElementById(lineOrId) : lineOrId;
+  startChecks(table);
+  appendChecks(table, stageCode, rules);
+}
+
+createSimulator().then(function (simulator) {
+  // Sizes and positions, all read from the C++ so the page never repeats them.
+  const stageColumns = simulator._stageWidth(), stageRows = simulator._stageHeight();
+  const cameraWidth = simulator._cameraWidth(), cameraHeight = simulator._cameraHeight();
+  const cameraLeft = simulator._cameraLeft(), cameraTop = simulator._cameraTop();
+  const samplesPerSecond = simulator._samplesPerSecond();
+  garment.width = simulator._garmentWidth();
+  garment.height = simulator._garmentHeight();
+  person.width = simulator._personWidth();
+  person.height = simulator._personHeight();
+  person.top = simulator._personTop();
+  person.left = PERSON_WAIT_LEFT;
+
+  // The scene's size on screen, and the text column's width beside it.
+  // 1. One pseudo-pixel is a whole number of the display's own pixels, so
+  //    every square is drawn exactly and nothing is blurred by resizing. The
+  //    largest such size is used that still leaves the control bar under the
+  //    scene inside the window, and the text column at least 260 pixels wide.
+  // 2. The text column is then narrowed until it is as tall as the scene and
+  //    its control bar together, so the two columns end level.
+  const CONTROLS_HEIGHT = 96;    // room kept under the scene for the control bar and indicator line
+  const TEXT_MINIMUM_WIDTH = 260;
+  let stageWidth = 0, stageHeight = 0, stagePen = null, roomLayer = null;
+  function sizeScene() {
+    const sharpness = window.devicePixelRatio || 1;
+    const narrow = window.innerWidth <= 1000;
+    const top = document.querySelector('.top'), telling = document.querySelector('.telling');
+    const heightLeft = window.innerHeight - top.getBoundingClientRect().top - window.scrollY - CONTROLS_HEIGHT;
+    // The scene overhangs the column line by the rack's inset, so the rack's
+    // bar starts on the line; the part right of the line must fit the width.
+    const widthLeft = narrow ? window.innerWidth - 48 : window.innerWidth - 24 - 32 - 24 - TEXT_MINIMUM_WIDTH;
+    const columnsShown = narrow ? stageColumns : stageColumns - RACK.left;
+    const room = Math.min(widthLeft / columnsShown, heightLeft / stageRows);
+    PIXEL = Math.max(2, Math.floor(room * sharpness)) / sharpness;
+    stageWidth = stageColumns * PIXEL; stageHeight = stageRows * PIXEL;
+    const overhang = narrow ? 0 : RACK.left * PIXEL;
+    top.style.setProperty('--scene-width', narrow ? '100%' : (stageWidth - overhang) + 'px');
+    const scene = document.querySelector('.scene');
+    scene.style.marginLeft = -overhang + 'px';
+    scene.style.width = narrow ? '' : stageWidth + 'px';
+    stagePen = prepareCanvas('stage', stageWidth, stageHeight);
+    roomLayer = null;   // drawn again at the new size, the next time it is needed
+
+    // The text fills its column, so its right edge is fixed. Its last line is
+    // brought down or up to the control bar's lower edge by its line spacing,
+    // when that needs no more than a small change; otherwise the spacing stays.
+    const paragraph = telling.querySelector('p');
+    paragraph.style.lineHeight = '';
+    if (narrow) return;
+    const bar = document.querySelector('.step.current .bar') || document.querySelector('.bar');
+    if (!bar || !bar.offsetHeight) return;
+    const fontSize = parseFloat(getComputedStyle(paragraph).fontSize);
+    const naturalSpacing = parseFloat(getComputedStyle(paragraph).lineHeight);
+    const lines = Math.round(paragraph.offsetHeight / naturalSpacing);
+    // Tried in turn: the control bar's lower edge, then the lower edge of the
+    // check table under it (as it stands when the page is sized).
+    const table = bar.parentElement.querySelector('.checks');
+    const bottoms = [bar.getBoundingClientRect().bottom];
+    if (table) bottoms.push(table.getBoundingClientRect().bottom);
+    for (const bottom of bottoms) {
+      const wanted = (bottom - paragraph.getBoundingClientRect().top) / lines;
+      if (wanted >= fontSize * 1.35 && wanted <= fontSize * 1.85) { paragraph.style.lineHeight = wanted + 'px'; break; }
+    }
+  }
+  sizeScene();
+  // The text's height depends on its font, so size again once fonts are in.
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { sizeScene(); redrawScene(); });
+  sizeScene();
+  let timelinePen = prepareCanvas('timeline', TIMELINE_WIDTH, TIMELINE_HEIGHT);
+  const connectorPen = prepareCanvas('connector', TIMELINE_WIDTH, CONNECTOR_HEIGHT);
+  const results = document.getElementById('results');
+  // The still frames and their lines keep their own width under the timeline.
+  const panelsWidth = 540;
+  const readingsWidth = TIMELINE_WIDTH - panelsWidth;
+
+  // The still panels are spread across the stage's width, so the last one's
+  // right edge lines up with the camera's right edge above.
+  const panelWidth = cameraWidth * STILL_PIXEL, panelHeight = cameraHeight * STILL_PIXEL;
+  const panelLefts = PANEL_LABELS.map(function (label, index) {
+    return Math.round(index * (panelsWidth - panelWidth) / (PANEL_LABELS.length - 1));
+  });
+
+  // Which step the visitor is on, counted from 0. The drawing functions below
+  // read it to decide how much to reveal.
+  let currentStep = 0;
+  let recording = false;
+
+  // Write a live stage line into every place on the page that shows it.
+  function showLive(stageNumber, rules, decisionText, decisionPassed) {
+    for (const line of document.querySelectorAll('[data-live="' + stageNumber + '"]'))
+      showReading(line, stageNumber, rules, decisionText, decisionPassed);
+  }
+
+  // Samples to seconds, as text like "2.5s".
+  function seconds(samples) { return (samples / samplesPerSecond).toFixed(1) + 's'; }
+  function percent(fraction) { return (100 * fraction).toFixed(0) + '%'; }
+
+  // ---- The room: decoration, apart from the window the camera sees ----
+  // The room is a wide real photo (SURROUND, from surround_data.js) and the
+  // camera sees one upright window of it. Everything that never moves (the
+  // room, its drawn lines, the rack) is drawn once onto a hidden canvas, the
+  // room layer, and copied to the scene on every redraw.
+  function photoAt(photoColumn, photoRow) {   // packed color, or -1 outside the photo
+    if (photoColumn < 0 || photoColumn >= SURROUND.width || photoRow < 0 || photoRow >= SURROUND.height) return -1;
+    return SURROUND.colors[photoRow * SURROUND.width + photoColumn];
+  }
+  // How much of the photo is left at a place: 1 well inside, 0 at and beyond
+  // its left, right and bottom edges. The top never fades; it meets the band.
+  function photoStrength(photoColumn, photoRow) {
+    const fromEdge = Math.min(photoColumn - PHOTO_CROP_LEFT, SURROUND.width - 1 - photoColumn, SURROUND.height - 1 - photoRow);
+    const along = Math.max(0, Math.min(1, (fromEdge + 0.5) / BLEND_BAND));
+    return along * along * (3 - 2 * along);
+  }
+  // The rack's parts, each a straight line [fromColumn, fromRow, toColumn, toRow].
+  const rackMiddle = (RACK.left + RACK.right) / 2;
+  const RACK_PARTS = [
+    [RACK.left, RACK.top, RACK.right, RACK.top],                                              // the bar
+    [RACK.left + RACK.legInset, RACK.top, RACK.left + RACK.legInset, RACK.bottom],            // two legs
+    [RACK.right - RACK.legInset, RACK.top, RACK.right - RACK.legInset, RACK.bottom],
+    [RACK.left + RACK.legInset - RACK.footReach, RACK.bottom, RACK.left + RACK.legInset + RACK.footReach, RACK.bottom],     // two feet
+    [RACK.right - RACK.legInset - RACK.footReach, RACK.bottom, RACK.right - RACK.legInset + RACK.footReach, RACK.bottom],
+    [rackMiddle, RACK.top, rackMiddle, RACK.top + RACK.hookDrop] ];                           // the hook
+  function drawRoomLayer() {
+    roomLayer = document.createElement('canvas');
+    const sharpness = window.devicePixelRatio || 1;
+    roomLayer.width = stageWidth * sharpness; roomLayer.height = stageHeight * sharpness;
+    const pen = roomLayer.getContext('2d');
+    pen.scale(sharpness, sharpness);
+    const stroke = function (fromColumn, fromRow, toColumn, toRow) {
+      pen.beginPath(); pen.moveTo(fromColumn * PIXEL, fromRow * PIXEL); pen.lineTo(toColumn * PIXEL, toRow * PIXEL); pen.stroke();
+    };
+    const shiftColumns = cameraLeft - SURROUND.cameraLeft, shiftRows = cameraTop - SURROUND.cameraTop;   // photo place to stage place
+
+    // 1. The photo as blocks. Everywhere a block is ROOM_BLOCK pseudo-pixels
+    //    wide; towards the edges blocks grow and pale.
+    for (let row = 0; row < stageRows; row++)
+      for (let column = 0; column < stageColumns; column++) {
+        const photoColumn = column - shiftColumns, photoRow = row - shiftRows;
+        if (photoAt(photoColumn, photoRow) < 0) continue;
+        const strength = photoStrength(photoColumn, photoRow);
+        if (strength <= 0.04) continue;
+        const block = Math.max(ROOM_BLOCK, strength > 0.6 ? 2 : strength > 0.3 ? 4 : 8);
+        const packedColor = photoAt(Math.min(SURROUND.width - 1, Math.floor(photoColumn / block) * block + (block >> 1)),
+                                    Math.min(SURROUND.height - 1, Math.floor(photoRow / block) * block + (block >> 1)));
+        const mix = function (channel) { return Math.round(255 + (channel - 255) * strength); };
+        fillCell(pen, column, row, 'rgb(' + mix(packedColor >> 16) + ',' + mix((packedColor >> 8) & 255) + ',' + mix(packedColor & 255) + ')');
+      }
+
+    // 2. The room's straight lines (ROOM_LINES, from room_lines.js), in thin
+    //    ink, each running a little past its ends as a sketched line does.
+    //    A line is drawn in short pieces so its strength can change along it:
+    //    a. faint where the photo is still strong, full where the photo is gone;
+    //    b. the further past the photo's edge, the longer a line must be to be
+    //       drawn, so the drawing simplifies with distance.
+    pen.lineWidth = 1.2; pen.strokeStyle = BLACK;
+    ROOM_LINES.forEach(function (line) {
+      const length = Math.hypot(line[2] - line[0], line[3] - line[1]);
+      const extra = LINE_OVERSHOOT / length;   // as a share of the line
+      const pieces = Math.max(1, Math.ceil((length + 2 * LINE_OVERSHOOT) / 2));
+      const at = function (share) { return [line[0] + (line[2] - line[0]) * share, line[1] + (line[3] - line[1]) * share]; };
+      for (let piece = 0; piece < pieces; piece++) {
+        const from = at(-extra + (1 + 2 * extra) * piece / pieces), to = at(-extra + (1 + 2 * extra) * (piece + 1) / pieces);
+        const middleColumn = Math.round((from[0] + to[0]) / 2), middleRow = Math.round((from[1] + to[1]) / 2);
+        const lengthNeeded = 6 + LENGTH_NEEDED_PER_COLUMN * Math.max(0, PHOTO_CROP_LEFT - middleColumn);
+        pen.globalAlpha = Math.min(1, (1 - photoStrength(middleColumn, middleRow)) / 0.7) * Math.max(0, Math.min(1, (length - lengthNeeded) / 5 + 0.5));
+        if (pen.globalAlpha > 0.02) stroke(from[0] + shiftColumns, from[1] + shiftRows, to[0] + shiftColumns, to[1] + shiftRows);
+      }
+    });
+    pen.globalAlpha = 1;
+
+    // 3. The rack, in red. A white margin goes under each part first, so the
+    //    rack stands in front of the room's lines.
+    pen.strokeStyle = '#ffffff'; pen.lineWidth = (2 * RACK_HALO + 1) * PIXEL; pen.lineCap = 'square';
+    RACK_PARTS.forEach(function (part) { stroke(part[0], part[1], part[2], part[3]); });
+    pen.strokeStyle = RED; pen.lineWidth = 2.5; pen.lineCap = 'butt';
+    RACK_PARTS.forEach(function (part) { stroke(part[0], part[1], part[2], part[3]); });
+  }
+
+  // ---- Stage 1a: runs whenever the garment or the person moves ----
+  function redrawScene() {
+    // 1. Tell the C++ where things are. It rebuilds the stage, cuts out the
+    //    camera's view, and runs the detector on that view.
+    simulator._placeThings(garment.left, garment.top, person.left);
+    const present = simulator._garmentPresent() === 1;
+    const measuredColor = present ? GREEN : RED;
+
+    // 2. The room layer, then the two things on top of it. The garment is
+    //    drawn in its own colors. The figure is drawn as an outline: white
+    //    inside, with an ink line wherever it borders the room.
+    if (!roomLayer) drawRoomLayer();
+    stagePen.clearRect(0, 0, stageWidth, stageHeight);
+    stagePen.drawImage(roomLayer, 0, 0, stageWidth, stageHeight);
+    const isRoom = function (column, row) {
+      return column < 0 || column >= stageColumns || row < 0 || row >= stageRows || simulator._materialAt(column, row) === BACKGROUND;
+    };
+    for (let row = 0; row < stageRows; row++)
+      for (let column = 0; column < stageColumns; column++) {
+        const material = simulator._materialAt(column, row);
+        if (material === BACKGROUND) continue;
+        if (material === GARMENT) { fillCell(stagePen, column, row, colorText(simulator._colorAt(column, row))); continue; }
+        const onEdge = isRoom(column - 1, row) || isRoom(column + 1, row) || isRoom(column, row - 1) || isRoom(column, row + 1);
+        fillCell(stagePen, column, row, onEdge ? BLACK : '#ffffff');
+      }
+
+    // 3. An outline around the pseudo-pixels stage 1a measured (the largest
+    //    near region): green if they cover enough of the frame, red if not.
+    //    A side of a pseudo-pixel is drawn when the neighbour across that
+    //    side was not measured. Columns and rows here are the camera's.
+    function measured(column, row) {
+      const insideCamera = column >= 0 && column < cameraWidth && row >= 0 && row < cameraHeight;
+      return insideCamera && simulator._inLargestRegionAt(column, row) === 1;
+    }
+    stagePen.fillStyle = measuredColor;
+    const THICK = 2;
+    for (let row = 0; row < cameraHeight; row++)
+      for (let column = 0; column < cameraWidth; column++) {
+        if (!measured(column, row)) continue;
+        const left = (cameraLeft + column) * PIXEL, top = (cameraTop + row) * PIXEL;
+        if (!measured(column, row - 1)) stagePen.fillRect(left, top, PIXEL, THICK);
+        if (!measured(column, row + 1)) stagePen.fillRect(left, top + PIXEL - THICK, PIXEL, THICK);
+        if (!measured(column - 1, row)) stagePen.fillRect(left, top, THICK, PIXEL);
+        if (!measured(column + 1, row)) stagePen.fillRect(left + PIXEL - THICK, top, THICK, PIXEL);
+      }
+
+    // 4. What the camera records: one line of red and white dashes in turn
+    //    (a solid red line with white dashes laid over it).
+    const dash = 4 * PIXEL;
+    stagePen.lineWidth = 2.5;
+    stagePen.strokeStyle = RED;
+    stagePen.strokeRect(cameraLeft * PIXEL + 1.25, cameraTop * PIXEL + 1.25, cameraWidth * PIXEL - 2.5, cameraHeight * PIXEL - 2.5);
+    stagePen.strokeStyle = '#ffffff'; stagePen.setLineDash([dash, dash]);
+    //    While recording the dashes travel around the area, one step per sample.
+    stagePen.lineDashOffset = recording ? -simulator._sampleCount() * PIXEL : 0;
+    stagePen.strokeRect(cameraLeft * PIXEL + 1.25, cameraTop * PIXEL + 1.25, cameraWidth * PIXEL - 2.5, cameraHeight * PIXEL - 2.5);
+    stagePen.setLineDash([]); stagePen.lineDashOffset = 0;
+    stagePen.lineWidth = 1;
+    //    While recording, a red square and "REC" stand above its top left corner.
+    if (recording) {
+      stagePen.fillStyle = RED;
+      stagePen.fillRect(cameraLeft * PIXEL, (cameraTop - 4) * PIXEL, 2.5 * PIXEL, 2.5 * PIXEL);
+      stagePen.font = '700 ' + (3.5 * PIXEL) + 'px Courier New, monospace'; stagePen.textAlign = 'left';
+      stagePen.fillText(isPaused() ? 'PAUSED' : 'REC', (cameraLeft + 4) * PIXEL, (cameraTop - 2.6) * PIXEL);
+      stagePen.font = TEXT_SIZE + 'px Courier, Consolas, monospace'; stagePen.textAlign = 'center';
+    }
+
+    // 5. The 1a line.
+    const notStarted = !recording && simulator._sampleCount() === 0;   // nothing recorded yet, so nothing to judge
+    showLive('1a', [
+      { name: 'depth gap', waiting: notStarted, value: simulator._cutDepth().toFixed(2), sign: '\u2265',
+        threshold: simulator._minimumCutDepth().toFixed(2),
+        passed: simulator._cutDepth() >= simulator._minimumCutDepth() },
+      { name: 'share of view', waiting: notStarted, value: percent(simulator._largestRegionFraction()), sign: '\u2265',
+        threshold: percent(simulator._minimumRegionFraction()),
+        passed: simulator._largestRegionFraction() >= simulator._minimumRegionFraction() },
+    ], present ? 'IN VIEW' : 'NOT IN VIEW', present);
+  }
+
+  // Where one sample's column starts on the timeline.
+  // Whole screen pixels, so neighbouring columns meet without a seam.
+  function sampleLeft(sample) { return Math.round(TIMELINE_LABEL_WIDTH + sample * CELL); }
+  function sampleWidth(sample) { return sampleLeft(sample + 1) - sampleLeft(sample); }
+  // The timeline is drawn exactly as wide as the right column.
+  function fitTimeline() {
+    const width = Math.floor(document.querySelector('.showing').clientWidth);
+    if (width <= TIMELINE_LABEL_WIDTH || width === TIMELINE_WIDTH) return;
+    TIMELINE_WIDTH = width;
+    CELL = (width - TIMELINE_LABEL_WIDTH) / TIMELINE_COLUMNS;
+    timelinePen = prepareCanvas('timeline', TIMELINE_WIDTH, TIMELINE_HEIGHT);
+    redrawTimeline();
+  }
+
+  // ---- Stages 1b and 1c: redrawn on every clock tick while recording ----
+  function redrawTimeline() {
+    const sampleCount = simulator._sampleCount();
+    const windowOpen = simulator._windowOpen() === 1;
+    const newestWindowNumber = simulator._windowCount();
+
+    timelinePen.clearRect(0, 0, TIMELINE_WIDTH, TIMELINE_HEIGHT);
+
+    // A dotted line every 5 seconds.
+    for (let sample = 0; sample < TIMELINE_COLUMNS; sample += 5 * samplesPerSecond)
+      drawLine(timelinePen, sampleLeft(sample), 0, sampleLeft(sample), TIMELINE_HEIGHT, true);
+
+    // The movement bars are scaled to the tallest one.
+    let tallestMovement = 1;
+    for (let sample = 0; sample < sampleCount; sample++)
+      tallestMovement = Math.max(tallestMovement, simulator._movementAt(sample));
+
+    const numbersToDraw = [];   // drawn after the bars, so they sit on top
+    for (let sample = 0; sample < sampleCount; sample++) {
+      const columnLeft = sampleLeft(sample);
+
+      // A band: this sample's column filled, a little short of the row's
+      // full height. A run of filled columns reads as one solid bar.
+      const band = function (row, color) {
+        timelinePen.fillStyle = color;
+        timelinePen.fillRect(columnLeft, row.top + 3, sampleWidth(sample), row.height - 5);
+      };
+      // The number of a window or piece, in white at the start of its bar.
+      const numberAtStart = function (row, number, numberBefore) {
+        if (number !== numberBefore) numbersToDraw.push({ text: String(number % 10), left: columnLeft + 4, row: row });
+      };
+
+      // 1a: this sample's decision. Filled where the detector said yes; a
+      // short tick on the row's floor where it said no.
+      if (currentStep >= 1) {
+        if (simulator._detectionAt(sample) === 1) band(ROW_1A, BLACK);
+        else { timelinePen.fillStyle = BLACK; timelinePen.fillRect(columnLeft, ROW_1A.top + ROW_1A.height - 3, 1, 2); }
+      }
+
+      // 1b: the window this sample belongs to. Green while that window is open.
+      const windowNumber = simulator._windowNumberAt(sample);
+      if (windowNumber > 0 && currentStep >= 2) {
+        const stillOpen = recording && windowOpen && windowNumber === newestWindowNumber;
+        band(ROW_1B, stillOpen ? GREEN : BLACK);
+        numberAtStart(ROW_1B, windowNumber, sample > 0 ? simulator._windowNumberAt(sample - 1) : 0);
+      }
+
+      // Movement: a bar. Blue where 1c cut a window.
+      const barHeight = Math.round(simulator._movementAt(sample) / tallestMovement * (ROW_MOVE.height - 6));
+      timelinePen.fillStyle = simulator._isCutAt(sample) === 1 ? BLUE : BLACK;
+      if (currentStep >= 3) timelinePen.fillRect(columnLeft, ROW_MOVE.top + ROW_MOVE.height - barHeight, sampleWidth(sample), barHeight);
+
+      // 1c: the piece this sample belongs to. Where one piece follows
+      // another directly, its first column is left empty so the two bars
+      // stay apart.
+      const pieceNumber = simulator._pieceNumberAt(sample);
+      if (pieceNumber > 0 && currentStep >= 3) {
+        const pieceBefore = sample > 0 ? simulator._pieceNumberAt(sample - 1) : 0;
+        if (pieceBefore === 0 || pieceBefore === pieceNumber) band(ROW_1C, BLACK);
+        numberAtStart(ROW_1C, pieceNumber, pieceBefore);
+      }
+
+      // 2: frames stage 2 examined (empty until the recording is stopped):
+      // red where a frame failed its checks, black where it passed.
+      const selectionState = simulator._selectionStateAt(sample);
+      if (currentStep >= 5 && selectionState === 1) band(ROW_2, RED);
+      if (currentStep >= 5 && selectionState >= 2) band(ROW_2, BLACK);
+    }
+    numbersToDraw.forEach(function (one) { drawSymbol(timelinePen, one.text, one.left, one.row.top + one.row.height / 2, '#ffffff'); });
+
+    // 2: the frame shown for each piece, as a solid block holding the piece's
+    // number. Green if that frame became an output image, red if not.
+    for (let piece = 0; piece < simulator._processedPieceCount(); piece++) {
+      const shownSample = simulator._pieceShownSample(piece);
+      if (shownSample < 0 || currentStep < 4) continue;
+      // Blue until the last step, where the piece's fate is known.
+      timelinePen.fillStyle = currentStep < 6 ? BLUE : simulator._pieceHasOutput(piece) === 1 ? GREEN : RED;
+      timelinePen.fillRect(sampleLeft(shownSample) + CELL / 2 - 4, ROW_2.top + 1, 8, ROW_2.height - 1);
+      drawSymbol(timelinePen, String((piece + 1) % 10), sampleLeft(shownSample) + CELL / 2,
+                 ROW_2.top + ROW_2.height / 2, '#ffffff');
+    }
+
+    // The timeline's own boundaries: a line under each row, a line beside the
+    // labels, and an outline around the whole thing.
+    timelinePen.clearRect(0, 0, TIMELINE_LABEL_WIDTH, TIMELINE_HEIGHT);
+    timelinePen.textAlign = 'left';
+    for (const row of TIMELINE_ROWS) {
+      drawSymbol(timelinePen, row.label, 6, row.top + row.height / 2, BLACK);
+      drawLine(timelinePen, 0, row.top, TIMELINE_WIDTH, row.top, false);
+    }
+    timelinePen.textAlign = 'center';
+    drawLine(timelinePen, TIMELINE_LABEL_WIDTH, 0, TIMELINE_LABEL_WIDTH, TIMELINE_HEIGHT, false);
+    drawOutline(timelinePen, 0, 0, TIMELINE_WIDTH, TIMELINE_HEIGHT, false);
+
+    // The 1b line.
+    showLive('1b', [
+      { name: 'time in view', value: seconds(simulator._latestRunSamples()), sign: '\u2265',
+        threshold: seconds(simulator._minimumWindowSamples()),
+        passed: simulator._latestRunSamples() >= simulator._minimumWindowSamples() },
+      { name: 'gap', value: seconds(simulator._trailingGapSamples()), sign: '\u2264',
+        threshold: seconds(simulator._maximumGapSamples()),
+        passed: simulator._trailingGapSamples() <= simulator._maximumGapSamples() },
+    ], windowOpen ? 'SIGHTING' : 'NO SIGHTING', windowOpen);
+
+    // The 1c line, for the newest window.
+    const wasSplit = simulator._newestWindowWasSplit() === 1;
+    showLive('1c', [
+      { name: 'burst strength', value: percent(simulator._strongestPeakFraction()), sign: '\u2265',
+        threshold: percent(simulator._minimumPeakFraction()),
+        passed: simulator._strongestPeakFraction() >= simulator._minimumPeakFraction() },
+      { name: 'shortest segment', value: seconds(simulator._shortestPieceSamples()), sign: '\u2265',
+        threshold: seconds(simulator._minimumPieceSamples()),
+        passed: simulator._shortestPieceSamples() >= simulator._minimumPieceSamples() },
+    ], wasSplit ? 'SPLIT' : 'NOT SPLIT', wasSplit);
+  }
+
+  // ---- Stages 2 and 3: drawn once, when the recording is stopped ----
+  // One row per piece: four still panels, and beside them one line per stage
+  // in the order the stages run on that frame.
+  // ---- the results panel ----
+  // Once the recording has stopped, this panel takes the scene's place: a
+  // header, then the four frames of one captured garment with every reading
+  // for it in a table beside them. The parts share their borders, and the
+  // timeline sits directly underneath. Only pieces that became an output
+  // image are shown; rejected ones stay on the timeline.
+  let shownPiece = 0;        // which captured garment is on show
+  let reachedLimit = false;  // whether the recording ended by filling the timeline
+  function redrawResults() {
+    results.textContent = '';
+    document.body.classList.toggle('showingResults', stopped);
+    if (!stopped) return;
+
+    const kept = [];
+    for (let piece = 0; piece < simulator._processedPieceCount(); piece++)
+      if (simulator._pieceShownSample(piece) >= 0 && simulator._pieceHasOutput(piece) === 1) kept.push(piece);
+    shownPiece = Math.max(0, Math.min(kept.length - 1, shownPiece));
+
+    // The header: stopped mark and length, which garment, and Record again.
+    const header = document.createElement('div');
+    header.className = 'resultHead';
+    const add = function (tag, className, text) {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      if (text) element.textContent = text;
+      header.appendChild(element);
+      return element;
+    };
+    add('span', 'panelTitle', 'Results');   // the panel's heading, in the form of the page's other headings
+    add('span', 'state', 'STOPPED ' + seconds(simulator._sampleCount()) + (reachedLimit ? ' TIME LIMIT REACHED' : ''));
+    if (kept.length > 0) {
+      const pagerButton = function (label, name, change) {
+        const button = add('button', '', label);
+        button.setAttribute('aria-label', name);
+        button.disabled = shownPiece + change < 0 || shownPiece + change >= kept.length;
+        button.onclick = function () { shownPiece += change; redrawResults(); };
+      };
+      pagerButton('<', 'Previous garment captured', -1);
+      add('span', 'which', 'GARMENT ' + (shownPiece + 1) + ' / ' + kept.length);
+      pagerButton('>', 'Next garment captured', 1);
+    } else {
+      add('span', 'which');
+    }
+    add('button', 'again', 'Record again').onclick = function () { location.reload(); };
+    results.appendChild(header);
+
+    if (kept.length === 0) {
+      const none = document.createElement('p');
+      none.className = 'resultNone';
+      none.textContent = 'No garment captured, try again.';
+      results.appendChild(none);
+      return;
+    }
+
+    const piece = kept[shownPiece];
+    const shownSample = simulator._pieceShownSample(piece);
+    const chosen = true, hasOutput = true;
+    const body = document.createElement('div');
+    body.className = 'resultBody';
+    const frames = document.createElement('div');
+    frames.className = 'resultFrames';
+    const lines = document.createElement('div');
+    lines.className = 'resultLines';
+    body.append(frames, lines);
+    results.appendChild(body);
+
+    // The four frames. Each shows the same frame with less of it left:
+    //   0 the whole frame   1 skin and hair removed
+    //   2 only the cut-out garment   3 the output image (flipped by stage 4)
+    const finalColumn = document.createElement('div'), workingColumn = document.createElement('div');
+    finalColumn.className = 'column final'; workingColumn.className = 'column working';
+    frames.append(finalColumn, workingColumn);
+    PANEL_LABELS.forEach(function (label, panel) {
+      const canvas = document.createElement('canvas');
+      canvas.id = 'panel' + panel;
+      if (panel === 3) canvas.className = 'output';
+      const column = panel === 3 ? finalColumn : workingColumn;
+      const caption = document.createElement('span');
+      caption.className = 'caption';
+      caption.textContent = label;
+      column.append(caption, canvas);
+      const pen = prepareCanvas(canvas.id, panelWidth, panelHeight);
+      for (let pixelRow = 0; pixelRow < cameraHeight; pixelRow++)
+        for (let column = 0; column < cameraWidth; column++) {
+          if (panel === 3) {
+            const outputColor = simulator._pieceOutputColorAt(piece, column, pixelRow);
+            if (outputColor >= 0) fillCell(pen, column, pixelRow, colorText(outputColor), STILL_PIXEL);
+            continue;
+          }
+          const isPerson = simulator._piecePersonAt(piece, column, pixelRow) === 1;
+          const isGarment = simulator._pieceGarmentAt(piece, column, pixelRow) === 1;
+          if (panel === 0 || (panel === 1 && !isPerson) || (panel === 2 && isGarment))
+            fillCell(pen, column, pixelRow, colorText(simulator._pieceColorAt(piece, column, pixelRow)), STILL_PIXEL);
+        }
+    });
+
+    const rest = document.createElement('span');   // white below the frames, down to the table's end
+    rest.className = 'rest';
+    frames.appendChild(rest);
+    [finalColumn, workingColumn].forEach(function (column) {   // white to the column's foot
+      const fill = document.createElement('span'); fill.className = 'fill'; column.appendChild(fill);
+    });
+
+    // The readings: one line per stage, all in the same form.
+    startChecks(lines);
+    function addLine(stageCode, rules) { appendChecks(lines, stageCode, rules); }
+    const remaining = simulator._pieceRemainingFraction(piece);
+    const cutDepth = simulator._pieceCutDepth(piece);
+    const movement = simulator._pieceRegionMovement(piece);
+    const area = simulator._pieceGarmentFraction(piece);
+    const personShare = simulator._piecePersonFraction(piece);
+    const inFront = simulator._pieceDepthInFront(piece);
+
+    addLine('3a', [
+      { name: 'frame remaining', value: percent(remaining), sign: '\u2265',
+        threshold: percent(simulator._minimumRemainingFraction()),
+        passed: remaining >= simulator._minimumRemainingFraction() },
+    ], remaining >= simulator._minimumRemainingFraction() ? 'REMOVED' : 'NOTHING LEFT',
+       remaining >= simulator._minimumRemainingFraction());
+    addLine('3b', [
+      { name: 'depth gap', value: cutDepth.toFixed(2), sign: '\u2265', threshold: simulator._minimumCutDepth().toFixed(2),
+        passed: cutDepth >= simulator._minimumCutDepth() },
+    ], cutDepth >= simulator._minimumCutDepth() ? 'CUT OUT' : 'NO GAP', cutDepth >= simulator._minimumCutDepth());
+    const drapePixels = simulator._pieceDrapePixels(piece);
+    addLine('3c', [
+      { name: 'looser depth gap', value: simulator._pieceExtendedCutDepth(piece).toFixed(2) },
+      { name: 'pixels added', value: drapePixels },
+    ], drapePixels > 0 ? 'RECOVERED' : 'NONE NEEDED', drapePixels > 0 ? true : null);
+    addLine('2a', [
+      { name: 'movement', value: movement.toFixed(1), sign: '\u2264',
+        threshold: simulator._maximumRegionMovement().toFixed(1), passed: simulator._pieceIsStill(piece) === 1 },
+    ], simulator._pieceIsStill(piece) === 1 ? 'STILL' : 'MOVING', simulator._pieceIsStill(piece) === 1);
+    addLine('2b', [
+      { name: 'share of view', value: percent(area), sign: '', threshold: percent(simulator._minimumGarmentFraction()) + ' to ' + percent(simulator._maximumGarmentFraction()),
+        passed: area >= simulator._minimumGarmentFraction() && area <= simulator._maximumGarmentFraction() },
+      { name: 'person visible', value: percent(personShare), sign: '\u2265', threshold: percent(simulator._minimumPersonFraction()),
+        passed: personShare >= simulator._minimumPersonFraction() },
+      { name: 'closer than person', value: inFront.toFixed(2), sign: '\u2265',
+        threshold: simulator._minimumDepthInFront().toFixed(2), passed: inFront >= simulator._minimumDepthInFront() },
+      { name: 'from segment', value: piece + 1 },
+      { name: 'frame time', value: seconds(shownSample) },
+    ], chosen ? 'ACCEPTED' : 'REJECTED', chosen);
+
+    const votedPixels = simulator._pieceVotedPixels(piece);
+    addLine('3d', [
+      { name: 'frames compared', value: simulator._pieceVotedFrames(piece) },
+      { name: 'pixels added', value: votedPixels },
+    ], votedPixels > 0 ? 'FILLED IN' : 'NO CHANGE', votedPixels > 0 ? true : null);
+    const colorDistance = simulator._pieceColorDistance(piece);
+    const duplicateOf = simulator._pieceDuplicateOf(piece);
+    // Three cases: no other capture in the window; another capture that
+    // is a different garment (the rule passes); or a matching capture, in
+    // which case the better score is kept and the other dropped.
+    const threshold = simulator._maximumDuplicateDistance();
+    let duplicateNotes;
+    if (colorDistance < 0) {
+      duplicateNotes = [{ name: 'other captures', value: 0 }];
+    } else if (duplicateOf > 0) {
+      duplicateNotes = [{ name: 'color difference', value: colorDistance.toFixed(2), sign: '\u2265',
+                          threshold: threshold.toFixed(2), passed: false },
+                        { name: 'same as segment', value: duplicateOf }];
+    } else if (colorDistance < threshold) {
+      duplicateNotes = [{ name: 'copies dropped', value: 1 }];
+    } else {
+      duplicateNotes = [{ name: 'color difference', value: colorDistance.toFixed(2), sign: '\u2265',
+                          threshold: threshold.toFixed(2), passed: true }];
+    }
+    addLine('5 ', duplicateNotes, duplicateOf === 0 ? 'ONLY COPY' : 'DUPLICATE', duplicateOf === 0);
+    addLine('4 ', [
+      { name: 'mirror undone', value: 'yes' },
+      { name: 'finger repair', value: 'none' },
+    ], 'FLIPPED', true);
+  }
+
+  // ---- moving things ----
+  // Used by dragging and by the "Do it for me" buttons alike.
+  let lastActivity = 0;   // when something last moved, in milliseconds
+  // The clock waits while nothing has moved for 3 seconds; the page says so.
+  let wasPaused = false;
+  function isPaused() { return recording && performance.now() - lastActivity >= 3000; }
+  function clamp(value, lowest, highest) { return Math.max(lowest, Math.min(highest, value)); }
+  function moveGarmentTo(left, top) {
+    garment.left = clamp(left, 0, stageColumns - garment.width);
+    garment.top = clamp(top, 0, stageRows - garment.height);
+    lastActivity = performance.now();
+    redrawScene();
+  }
+  // Moving the person while they hold the garment carries it along.
+  function movePersonTo(left) {
+    const wasHeld = simulator._garmentHeld() === 1;
+    const newLeft = clamp(left, 0, stageColumns - person.width);
+    if (wasHeld) garment.left = clamp(garment.left + newLeft - person.left, 0, stageColumns - garment.width);
+    person.left = newLeft;
+    lastActivity = performance.now();
+    redrawScene();
+  }
+  // Slide a thing to a place a few pseudo-pixels at a time, as a hand would.
+  let glideTimer = null;
+  function glide(thing, targetLeft, targetTop) {
+    clearInterval(glideTimer);
+    glideTimer = setInterval(function () {
+      const stepTowards = function (from, to) { return from + Math.sign(to - from) * Math.min(3, Math.abs(to - from)); };
+      if (thing === person) movePersonTo(stepTowards(person.left, targetLeft));
+      else moveGarmentTo(stepTowards(garment.left, targetLeft), stepTowards(garment.top, targetTop));
+      const arrived = thing.left === targetLeft && (thing === person || thing.top === targetTop);
+      if (arrived) clearInterval(glideTimer);
+    }, 50);
+  }
+
+  // ---- recording ----
+  const status = document.getElementById('status');
+  let stopped = false;       // a recording has been made and processed
+  let heldSamples = 0;       // how many samples in a row the garment has been held
+  let piecesAtStepStart = 0;
+
+  // How many pieces stage 1c has made so far.
+  function pieceCount() {
+    let count = 0;
+    for (let sample = 0; sample < simulator._sampleCount(); sample++)
+      count = Math.max(count, simulator._pieceNumberAt(sample));
+    return count;
+  }
+  function showStatus() {
+    const length = seconds(simulator._sampleCount());
+    if (recording) status.textContent = 'recording ' + length + '   the clock pauses while nothing is being moved';
+    else if (stopped) status.textContent = 'stopped at ' + length + ', pieces found ' + simulator._processedPieceCount();
+    else status.textContent = 'not recording';
+  }
+  function startRecording() {
+    simulator._clearHistory();
+    recording = true;
+    stopped = false;
+    heldSamples = 0;
+  }
+  function stopRecording() {
+    if (!recording) return;
+    recording = false;
+    stopped = true;
+    simulator._processRecording();
+  }
+
+  // The clock: one sample every sixth of a second while recording. Time only
+  // passes while something is being moved, and for 3 seconds after, so a
+  // visitor who stops to read does not use the recording up.
+  setInterval(function () {
+    if (recording && performance.now() - lastActivity < 3000) {
+      simulator._recordSample();
+      heldSamples = simulator._garmentHeld() === 1 ? heldSamples + 1 : 0;
+      // The timeline holds 60 seconds. When it is full the recording ends
+      // the same way the shutter ends it, and the instruction says why.
+      if (simulator._sampleCount() >= TIMELINE_COLUMNS) {
+        STEPS[4].taskWhenDone = 'The recording reached its ' + Math.round(TIMELINE_COLUMNS / samplesPerSecond) + ' second limit and stopped itself. What it found is shown above.';
+        reachedLimit = true;
+        STEPS[4].doIt();
+        goToStep(STEPS.length - 1);
+        return;
+      }
+      redrawScene();
+      redrawTimeline();
+      redrawResults();
+      showStatus();
+    }
+    if (isPaused() !== wasPaused) { wasPaused = isPaused(); redrawScene(); }
+    refreshSteps();
+  }, 1000 / samplesPerSecond);
+
+  // ---- the steps ----
+  // Each step: the words, the rule in one line, which live lines to show, what
+  // the visitor is asked to do, how to tell it is done, and how the page can
+  // do it for them. All wording here is placeholder.
+  const personInView = function () { return person.left >= cameraLeft && person.left + person.width <= cameraLeft + cameraWidth; };
+  const STEPS = [
+    { title: 'An empty room',
+      text: '[Placeholder. The camera looks for one large thing that is nearer than everything else. In an empty room it measures the ceiling and turns it down.]',
+      rule: '1a   largest near region \u2265 12% of frame',
+      live: ['1a'], task: 'Start the recording',
+      isDone: function () { return recording; },
+      doIt: function () { startRecording(); redrawScene(); showStatus(); }, doItLabel: 'Record', doItClass: 'record' },
+    { title: 'They pick a garment',
+      text: '[Placeholder. Nothing in view has changed yet, so the detector still says no.]',
+      rule: '1a   largest near region \u2265 12% of frame',
+      live: ['1a'], task: 'Select a garment from the rack, and drag it to the figure.',
+      isDone: function () { return simulator._garmentHeld() === 1; } },
+    { title: 'They walk in and hold it up',
+      text: '[Placeholder. Detections close together in time are joined into one window: a stretch of video that may contain a garment.]',
+      rule: '1b   present \u2265 0.5s, gaps \u2264 1.5s bridged',
+      live: ['1b'], task: 'Move the figure to the recording area.',
+      isDone: function () { return personInView() && simulator._garmentHeld() === 1 && heldSamples >= 6; } },
+    { title: 'They fetch the next one',
+      text: '[Placeholder. A burst of movement inside a window cuts it into pieces, so each still hold is judged by itself.]',
+      rule: '1c   cut where movement peaks \u2265 30% of its range',
+      live: ['1c'], task: 'Move the figure back to rack, select a new garment, and move back to the recording area. Stop the recording when finished.',
+      isDone: function () { return pieceCount() > piecesAtStepStart; } },
+    { title: 'The recording stops',
+      text: '[Placeholder. Now the pipeline works on single frames. From each piece it takes the stillest frames, removes skin and hair, and keeps only what is nearer than a depth cut.]',
+      rule: '3a 3b 3c   not person, and depth \u2265 cut',
+      live: [], task: 'Press the button again to stop recording.', taskWhenDone: 'Stopped. The frame taken from each piece is shown above; press Next to read it.',
+      isDone: function () { return stopped; },
+      doIt: function () {
+        stopRecording(); redrawScene(); redrawTimeline(); redrawResults(); showStatus(); refreshSteps();
+      }, doItLabel: 'Stop recording', doItClass: 'stop' },
+    { title: 'The best frame is chosen',
+      text: '[Placeholder. Each cut-out is checked: still, a sensible size, and held in front of a person. The best-scoring frame of each piece wins.]',
+      rule: '2a 2b   score = cut\u00b2 \u00d7 area \u00f7 (1 + movement \u00f7 20)',
+      live: [], task: 'Read the lines beside each frame.',
+      isDone: function () { return true; } },
+    { title: 'The image is finished',
+      text: '[Placeholder. Neighbouring frames vote on the outline, copies of the same garment are dropped, and the image is flipped to undo the front camera\u2019s mirror.]',
+      rule: '3d 5 4   vote, drop duplicates, flip',
+      live: [], task: 'That is the whole pipeline.',
+      isDone: function () { return true; } },
+  ];
+
+  // Only the first four steps ask the visitor to do something, so only they
+  // are shown. Stopping the recording jumps past the rest, to the results.
+  const ACTION_STEPS = 4;
+  // Build one block per step.
+  const stepsBox = document.getElementById('steps');
+  STEPS.forEach(function (step, index) {
+    const block = document.createElement('section');
+    block.className = 'step';
+    block.innerHTML = '<div class="bar"><span class="action"></span><span class="checkWrap"><span class="check"></span></span><p class="task"></p>' +
+      '<span class="forward"><span class="count">' + String(index + 1).padStart(2, '0') + '/' + String(ACTION_STEPS).padStart(2, '0') + '</span></span></div>' +
+      '<p class="pauseNote">Recording paused</p>' +
+      step.live.map(function (stage) { return '<div class="reading" data-live="' + stage + '"></div>'; }).join('');
+    block.querySelector('.task').textContent = step.task;
+    if (index < ACTION_STEPS - 1) {
+      const next = document.createElement('button');
+      next.className = 'next';
+      next.textContent = 'Next';
+      next.addEventListener('click', function () { goToStep(index + 1); });
+      block.querySelector('.forward').appendChild(next);
+    }
+    stepsBox.appendChild(block);
+    step.block = block;
+  });
+
+  // Move to a step. Recording starts with the Record button in step 1 (or,
+  // if that was skipped, on leaving step 1), and is stopped, if it was not
+  // already, once the frozen steps begin.
+  function goToStep(index) {
+    currentStep = index;
+    if (index >= 1 && !recording && !stopped) startRecording();
+    if (index >= 5) stopRecording();
+    piecesAtStepStart = pieceCount();
+    lastActivity = performance.now();
+    // Show only the timeline rows explained so far: none, then 1a, then 1b,
+    // then movement and 1c, then all of them.
+    const timelineBox = document.getElementById('timelineBox');
+    const shownHeight = index < 1 ? 0 : index === 1 ? ROW_1B.top : index === 2 ? ROW_MOVE.top : index === 3 ? ROW_2.top : TIMELINE_HEIGHT;
+    timelineBox.style.height = shownHeight + 'px';
+    timelineBox.style.borderBottom = shownHeight > 0 && shownHeight < TIMELINE_HEIGHT ? '1px solid #1a1a1a' : 'none';
+    redrawScene();
+    redrawTimeline();
+    redrawResults();
+    showStatus();
+    refreshSteps();
+  }
+
+  // Show which step is current, which are done, and whether "Next" is earned.
+  // The shutter: one button, moved into whichever step is current. It starts
+  // the recording; pressed again, at any step, it stops it.
+  const shutterGroup = document.createElement('span');
+  shutterGroup.style.display = 'contents';
+  shutterGroup.innerHTML = '<button id="shutter"></button><span id="shutterWord"></span>';
+  shutterGroup.querySelector('#shutter').addEventListener('click', function () {
+    lastActivity = performance.now();
+    if (stopped) return;
+    if (!recording) { STEPS[0].doIt(); refreshSteps(); return; }
+    STEPS[4].doIt();                         // stop
+    goToStep(STEPS.length - 1);              // and show everything
+  });
+  function refreshSteps() {
+    document.body.classList.toggle('recording', recording);
+    document.body.classList.toggle('stopped', stopped);
+    document.body.classList.toggle('paused', isPaused());
+    const slot = STEPS[currentStep].block.querySelector('.action');
+    if (shutterGroup.parentNode !== slot) slot.appendChild(shutterGroup);
+    shutterGroup.querySelector('#shutter').setAttribute('aria-label', recording ? 'Stop recording' : stopped ? 'Recording stopped' : 'Record');
+    shutterGroup.querySelector('#shutter').textContent = recording ? 'STOP' : 'RECORD';
+    shutterGroup.querySelector('#shutterWord').textContent =
+      recording ? (isPaused() ? 'PAUSED ' : 'REC ') + seconds(simulator._sampleCount()) + ' / ' + seconds(TIMELINE_COLUMNS).replace('.0', '') : stopped ? 'STOPPED ' + seconds(simulator._sampleCount()) : 'READY';
+    // A step can change its instruction once it is done.
+    const current = STEPS[currentStep];
+    current.block.querySelector('.task').textContent = current.taskWhenDone && current.isDone() ? current.taskWhenDone : current.task;
+    STEPS.forEach(function (step, index) {
+      step.block.classList.toggle('current', index === currentStep);
+      const next = step.block.querySelector('.next');
+      if (next) next.classList.toggle('main', index === currentStep && step.isDone());
+      step.block.querySelector('.check').classList.toggle('done', step.isDone());
+    });
+  }
+
+  // ---- the rack ----
+  // The rack holds one garment at a time, hanging from its hook. The two
+  // buttons click through the garments; whichever is showing is the garment
+  // in the scene, and it is dragged straight out of the closet. Clicking on
+  // while a garment is out puts it back and hangs the next one.
+  let closetIndex = 0;
+  function hangInCloset(index) {
+    const count = simulator._closetCount();
+    closetIndex = (index + count) % count;
+    simulator._chooseGarment(closetIndex);
+    garment.width = simulator._garmentWidth();
+    garment.height = simulator._garmentHeight();
+    moveGarmentTo(Math.round(rackMiddle - garment.width / 2), RACK.top + RACK.hookDrop);
+    document.getElementById('closetCount').textContent = (closetIndex + 1) + ' / ' + count;
+  }
+  document.getElementById('closetBack').addEventListener('click', function () { hangInCloset(closetIndex - 1); });
+  document.getElementById('closetOn').addEventListener('click', function () { hangInCloset(closetIndex + 1); });
+  // Place the two buttons under the rack, as shares
+  // of the scene's size so they follow it when the page is resized.
+  const share = function (cells, ofCells) { return (100 * cells / ofCells) + '%'; };
+  const closetButtons = document.getElementById('closetButtons');
+  closetButtons.style.left = share(RACK.left, stageColumns);
+  closetButtons.style.width = share(RACK.right - RACK.left, stageColumns);
+  closetButtons.style.top = share(RACK.bottom + 2, stageRows);
+  hangInCloset(0);
+  // When the window changes size the scene is sized and drawn again.
+  // The strip's first column is as wide as the timeline's label column is
+  // on screen (the timeline shrinks to fit a narrow column).
+  function matchStageColumn() {
+    const shown = document.getElementById('timeline').getBoundingClientRect().width;
+    if (shown > 0) document.documentElement.style.setProperty('--c-stage', (TIMELINE_LABEL_WIDTH * shown / TIMELINE_WIDTH - 1) + 'px');
+  }
+  matchStageColumn();
+  fitTimeline(); sizeScene(); matchStageColumn();
+  window.addEventListener('resize', function () { sizeScene(); fitTimeline(); redrawScene(); redrawResults(); matchStageColumn(); });
+
+  // ---- dragging ----
+  // Two things can be dragged: the garment (anywhere, until the figure holds
+  // it) and the person (sideways only), who carries a held garment along.
+  const stageCanvas = document.getElementById('stage');
+  let dragged = null;      // the thing being dragged (garment or person), or null
+  let grabOffset = null;   // where inside that thing it was grabbed
+
+  // Which pseudo-pixel of the stage is the pointer over?
+  function pointerCell(event) {
+    const box = stageCanvas.getBoundingClientRect();
+    // The canvas is stretched to fit the window, so one pseudo-pixel's size
+    // on screen is the canvas's size divided by the number of them.
+    return { column: Math.floor((event.clientX - box.left) / (box.width / stageColumns)),
+             row: Math.floor((event.clientY - box.top) / (box.height / stageRows)) };
+  }
+  function isOver(thing, cell) {
+    return cell.column >= thing.left && cell.column < thing.left + thing.width &&
+           cell.row >= thing.top && cell.row < thing.top + thing.height;
+  }
+
+  stageCanvas.addEventListener('pointerdown', function (event) {
+    const cell = pointerCell(event);
+    // The garment is in front, so it is tested first. Once the figure holds
+    // it, grabbing the garment moves the figure, who carries it along; it
+    // goes back on the rack with the rack's buttons.
+    if (isOver(garment, cell)) dragged = simulator._garmentHeld() === 1 ? person : garment;
+    else if (isOver(person, cell)) dragged = person;
+    else return;
+    grabOffset = { column: cell.column - dragged.left, row: cell.row - dragged.top };
+    stageCanvas.setPointerCapture(event.pointerId);
+    stageCanvas.style.cursor = 'grabbing';
+  });
+
+  stageCanvas.addEventListener('pointermove', function (event) {
+    if (!dragged) return;
+    const cell = pointerCell(event);
+    if (dragged === garment) moveGarmentTo(cell.column - grabOffset.column, cell.row - grabOffset.row);
+    else movePersonTo(cell.column - grabOffset.column);
+  });
+
+  function stopDragging() { dragged = null; stageCanvas.style.cursor = 'grab'; }
+  stageCanvas.addEventListener('pointerup', stopDragging);
+  stageCanvas.addEventListener('pointercancel', stopDragging);
+
+  goToStep(0);
+});
+</script>
+</body>
+</html>
