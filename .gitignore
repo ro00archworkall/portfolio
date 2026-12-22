@@ -30,3 +30,10 @@ data_processing/transit/transit_flows.json
 # Python
 .venv/
 __pycache__/
+
+# permit drawing program: the compiled program, its city-data downloads, and the drawings it makes
+data_processing/permits/massing/massing
+data_processing/permits/massing/.build-hash
+data_processing/permits/massing/data/
+website/public/projects/permits/massing/
+website/public/projects/permits/massing.new/
