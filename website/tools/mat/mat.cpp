@@ -1,4 +1,4 @@
-// mat.cpp: writes public/cutting-mat.svg, the 25.5 x 18 in cutting mat behind
+// mat.cpp: writes public/homepage/cutting-mat.svg, the 25.5 x 18 in cutting mat behind
 // the homepage bands (see the cutting-mat block in src/pages/index.astro).
 //
 // Not part of the Vercel build: the SVG is committed. After changing anything
@@ -210,7 +210,7 @@ void drawDistress() {
 }
 
 int main() {
-    const char* OUT_PATH = "public/cutting-mat.svg";  // relative to website/ (run the program from there)
+    const char* OUT_PATH = "public/homepage/cutting-mat.svg";  // relative to website/ (run the program from there)
     out = fopen(OUT_PATH, "w");
     if (!out) { perror(OUT_PATH); return 1; }
 
