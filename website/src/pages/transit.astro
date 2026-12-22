@@ -1,6 +1,6 @@
 ---
 // src/pages/transit.astro
-// Loads four data files from public/transit/:
+// Loads four data files from public/projects/transit/:
 //   transit_flows.json, municipalities.geojson, tracts.geojson, rail_corridor.geojson
 ---
 
@@ -492,10 +492,10 @@
 
   // ── Load ──────────────────────────────────────────────────────────────
   const [flowData, muniGeo, tractGeo, railGeo] = await Promise.all([
-    fetch('/transit/transit_flows.json').then(r => r.json()),
-    fetch('/transit/municipalities.geojson').then(r => r.json()).catch(e => { console.warn('municipalities.geojson failed:', e); return null; }),
-    fetch('/transit/tracts.geojson').then(r => r.json()).catch(e => { console.warn('tracts.geojson failed:', e); return null; }),
-    fetch('/transit/rail_corridor.geojson').then(r => r.json()).catch(() => null),
+    fetch('/projects/transit/transit_flows.json').then(r => r.json()),
+    fetch('/projects/transit/municipalities.geojson').then(r => r.json()).catch(e => { console.warn('municipalities.geojson failed:', e); return null; }),
+    fetch('/projects/transit/tracts.geojson').then(r => r.json()).catch(e => { console.warn('tracts.geojson failed:', e); return null; }),
+    fetch('/projects/transit/rail_corridor.geojson').then(r => r.json()).catch(() => null),
   ]);
 
   const tractZones = flowData.tract_zones || {};

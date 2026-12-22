@@ -157,7 +157,7 @@ geo = {"type": "FeatureCollection", "features": all_features}
 
 # Written straight into the website's data folder (run this script from data_processing/transit/).
 OUTPUTS = [
-    "../../website/public/transit/rail_corridor.geojson",
+    "../../website/public/projects/transit/rail_corridor.geojson",
 ]
 for path in OUTPUTS:
     with open(path, "w") as f:

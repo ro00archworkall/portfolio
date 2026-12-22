@@ -19,12 +19,12 @@ Run each script from this folder, in this order.
 | 4 | `run_logit.py` | `corridor_od_filtered.csv`, `corridor_with_times.csv` | `corridor_od_logit.csv` and three `output_*.csv` summaries |
 | 5 | `generate_exports.py` | `corridor_od_logit.csv`, `mi_xwalk.csv.gz`, `detroit_council_districts.geojson` | `transit_flows.json` |
 
-After step 5, copy `transit_flows.json` to `website/public/transit/`.
+After step 5, copy `transit_flows.json` to `website/public/projects/transit/`.
 
 Two scripts sit outside that chain:
 
 - `fetch_rail_relations.py` downloads the rail line from OpenStreetMap and writes
-  `website/public/transit/rail_corridor.geojson`.
+  `website/public/projects/transit/rail_corridor.geojson`.
 - `place_stations.py` finds each station's mile position along the track and writes
   `station_mileposts.csv`. Those positions were used to build `corridor_track_segments.csv` by hand.
 
@@ -46,7 +46,7 @@ Python 3 with `pandas`, `numpy`, `geopandas`, `shapely`, `duckdb` and `requests`
 
 ## Known gaps
 
-- `website/public/transit/municipalities.geojson` and `tracts.geojson` are not produced by any
+- `website/public/projects/transit/municipalities.geojson` and `tracts.geojson` are not produced by any
   script here.
 - Four station coordinates in the website's `transit_flows.json` were adjusted after step 5 last
   ran, so a fresh run places those stations slightly differently.
