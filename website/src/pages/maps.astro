@@ -1,0 +1,431 @@
+---
+---
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Maps_David Roush</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body { width: 100vw; height: 100vh; overflow: hidden; background: #f0ede6; }
+
+      .layout {
+        position: fixed;
+        top: 0; left: 0;
+        width: 100vw;
+        height: 100vh;
+        display: grid;
+        grid-template-columns: repeat(24, 1fr);
+        grid-template-rows: repeat(18, 1fr);
+        gap: 0;
+        padding: 80px 30px 30px 30px;
+      }
+
+      .cell {
+        padding: 5px;
+        cursor: pointer;
+      }
+
+      .cell-inner {
+        width: 100%;
+        height: 100%;
+        background-size: cover;
+        background-position: center;
+        background-repeat: no-repeat;
+        position: relative;
+        overflow: hidden;
+        transition: filter 0.2s ease;
+      }
+
+      .cell:hover .cell-inner {
+        filter: brightness(0.85);
+      }
+
+      .cell-label {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        padding: 1rem;
+        background: rgba(26, 26, 26, 0.7);
+        opacity: 0;
+        transition: opacity 0.2s ease;
+        font-family: 'Courier New', Courier, monospace;
+        color: #f0ede6;
+      }
+
+      .cell.active .cell-label {
+        opacity: 1;
+      }
+
+      .cell-label .label-title {
+        font-size: .8rem;
+        font-weight: 700;
+        margin-bottom: 0.15rem;
+      }
+
+      .cell-label .label-desc {
+        font-size: .8rem;
+        font-weight: 500;
+        line-height: 1.5;
+        color: #f0ede6;
+      }
+
+      .grid-lines {
+        position: fixed;
+        top: 0; left: 0;
+        width: 100vw;
+        height: 100vh;
+        pointer-events: none;
+        z-index: 10;
+      }
+
+
+      /* Homepage button: the same look as the home page lightbox's "Exit" (cream, raised edge,
+         uppercase Inter, blue text). Fixed in the top right corner of the page. */
+      .home-btn {
+        position: fixed; top: 22px; right: 42px; z-index: 30;   /* right: clear of the outer dashed line at 30px */
+        background: #f0ede6; color: #5a7fa8;
+        padding: 7px 16px;
+        font-family: 'Inter', sans-serif; font-weight: 500; font-size: 0.95rem;
+        letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; white-space: nowrap;
+        border: 2px outset #d8d5cc; cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+      .home-btn:hover { background: #5a7fa8; color: #f0ede6; }
+      .title {
+        position: fixed;
+        top: 0px;
+        left: 35px;
+        font-family: 'Inter', sans-serif;
+        font-size: 80px;
+        font-weight: 600;
+        color: #1a1a1a;
+        z-index: 20;
+        line-height: 1;
+        letter-spacing: 0.05em;
+      }
+
+      /* ── PHONES, SIDEWAYS (short and wide; the same condition as the other pages) ──
+         The desktop grid as is, with a smaller title so it clears the first row of maps. */
+      @media (max-width: 1150px) and (max-height: 500px) and (orientation: landscape) {
+        .title { font-size: 40px; left: 24px; }
+        .layout { padding-top: 46px; }
+      }
+
+      /* ── PHONES, UPRIGHT: a scrolling list ──
+         One map per row, full width, in page order. Each map's box takes its image's own proportions
+         (--ratio, set by the script below once the image's size is known), so the whole map shows,
+         uncropped. Tapping a map shows its title and description over it, as on desktop.
+         The dashed lines: desktop draws them by script on a layer pinned to the window, which can't
+         follow a scrolling list, so here CSS draws them in the same pattern (1px, 6px dash, 4px gap):
+         two lines down the page along the maps' left and right edges (.layout::before / ::after), and
+         one across the full width above each map and below the last (.cell::before / ::after).
+         The blue filler blocks belong to the grid, so they are hidden here. */
+      @media (max-width: 600px) {
+        body { width: auto; height: auto; overflow: auto; }
+        .title { position: static; font-size: 48px; padding: 16px 16px 12px; }
+        .layout { position: relative; display: block; width: auto; height: auto; padding: 0 16px; margin-bottom: 32px; }
+        /* filler blocks (made by the script, so they lack Astro's style scope: hence :global) and the desktop line layer */
+        :global(.layout > div:not(.cell)), .grid-lines { display: none; }
+        .cell { position: relative; padding: 5px; }   /* 5px between the lines and the image, as on desktop */
+        .cell-inner { height: auto; aspect-ratio: var(--ratio, 4 / 3); }
+        .layout::before, .layout::after {   /* the two lines down the page */
+          content: ''; position: absolute; top: 0; bottom: 0; width: 1px;
+          background: repeating-linear-gradient(to bottom, #1a1a1a 0 6px, transparent 6px 10px);
+        }
+        .layout::before { left: 16px; }
+        .layout::after { right: 16px; }
+        .cell::before, .cell:not(:has(~ .cell))::after {   /* a line across the full width, above each map and below the last */
+          content: ''; position: absolute; left: -16px; right: -16px; height: 1px;
+          background: repeating-linear-gradient(to right, #1a1a1a 0 6px, transparent 6px 10px);
+        }
+        .cell::before { top: 0; }
+        .cell:not(:has(~ .cell))::after { bottom: 0; }
+      }
+    </style>
+  </head>
+  <body>
+
+    <div class="title">Maps</div>
+    <a class="home-btn" href="/">Homepage</a>
+
+    <div class="layout" id="layout">
+
+      <div class="cell" style="grid-column:1/9;   grid-row:1/8;">
+        <div class="cell-inner" style="background-image:url('/maps/1.jpg');">
+          <div class="cell-label">
+            <span class="label-title">Detroit People Mover (DPM)</span>
+            <span class="label-desc">Transit system map and proposed extensions</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:9/14;  grid-row:1/7;">
+        <div class="cell-inner" style="background-image:url('/maps/2.jpg');">
+          <div class="cell-label">
+            <span class="label-title">DPM Grand Circus Park Station</span>
+            <span class="label-desc">Determining spatial context for new central hub</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:14/18; grid-row:1/6;">
+        <div class="cell-inner" style="background-image:url('/maps/3.jpg');">
+          <div class="cell-label">
+            <span class="label-title">DPM Intersection Analysis</span>
+            <span class="label-desc">Determining the position of intersections in new downtown routing</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:18/23; grid-row:1/6;">
+        <div class="cell-inner" style="background-image:url('/maps/4.jpg');">
+          <div class="cell-label">
+            <span class="label-title">DPM Grand Circus Park Station</span>
+            <span class="label-desc">Determining spatial context for new central hub</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:23/25; grid-row:1/6;">
+        <div class="cell-inner" style="background-image:url('/maps/5.jpg');">
+          <div class="cell-label">
+            <span class="label-title">Downtown Transit Context</span>
+            <span class="label-desc">Linework comparison on hypothetical transit</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:1/7;   grid-row:8/15;">
+        <div class="cell-inner" style="background-image:url('/maps/6.jpg');">
+          <div class="cell-label">
+            <span class="label-title">Statewide Funding Comparison</span>
+            <span class="label-desc">Counties are shaded by funding level</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:7/13;  grid-row:8/13;">
+        <div class="cell-inner" style="background-image:url('/maps/7.jpg');">
+          <div class="cell-label">
+            <span class="label-title">Local Infrastructure Mapping</span>
+            <span class="label-desc">State of infrastructure by municipality</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:13/16; grid-row:7/13;">
+        <div class="cell-inner" style="background-image:url('/maps/8.jpg');">
+          <div class="cell-label">
+            <span class="label-title">DPM Simplified</span>
+            <span class="label-desc">Simplified downtown routing drawing</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:16/19; grid-row:7/13;">
+        <div class="cell-inner" style="background-image:url('/maps/9.jpg');">
+          <div class="cell-label">
+            <span class="label-title">Regional Rail Routing</span>
+            <span class="label-desc">Sketch mapping of possible rail routes on existing RoWs</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:19/25; grid-row:6/13;">
+        <div class="cell-inner" style="background-image:url('/maps/10.jpg');">
+          <div class="cell-label">
+            <span class="label-title">Intercity Rail</span>
+            <span class="label-desc">Mapping of hypothetical lower Michigan intercity rail</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:1/7;   grid-row:15/19;">
+        <div class="cell-inner" style="background-image:url('/maps/11.jpg');">
+          <div class="cell-label">
+            <span class="label-title">DPM Loop-Split Line</span>
+            <span class="label-desc">Sketch mapping of potential cross-downtown DPM line</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:7/13;  grid-row:13/18;">
+        <div class="cell-inner" style="background-image:url('/maps/12.jpg');">
+          <div class="cell-label">
+            <span class="label-title">Local Infrastructure Mapping</span>
+            <span class="label-desc">State of infrastructure by municipality</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:15/20; grid-row:13/19;">
+        <div class="cell-inner" style="background-image:url('/maps/13.jpg');">
+          <div class="cell-label">
+            <span class="label-title">Multi-Modal Analysis</span>
+            <span class="label-desc">Sketch map of many modes of transit</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cell" style="grid-column:20/25; grid-row:13/19;">
+        <div class="cell-inner" style="background-image:url('/maps/14.jpg');">
+          <div class="cell-label">
+            <span class="label-title">Front Changes</span>
+            <span class="label-desc">Changes in the front at the border of the Dnipropetrovsk Oblast</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <svg class="grid-lines" id="lines"></svg>
+
+    <script>
+      // Each map's proportions (width / height), as --ratio on its box, for the upright phone list.
+      document.querySelectorAll('.cell-inner').forEach((inner) => {
+        const url = (inner.style.backgroundImage.match(/url\(["']?([^"')]+)/) || [])[1];
+        if (!url) return;
+        const img = new Image();
+        img.onload = () => inner.style.setProperty('--ratio', img.naturalWidth / img.naturalHeight);
+        img.src = url;
+      });
+
+      document.querySelectorAll('.cell').forEach(cell => {
+        cell.addEventListener('click', () => {
+          cell.classList.toggle('active');
+        });
+      });
+
+      window.addEventListener('load', () => {
+        const layout = document.getElementById('layout');
+        const svg = document.getElementById('lines');
+        const cells = document.querySelectorAll('.cell');
+        const DASH = '6 4';
+        const COLOR = '#1a1a1a';
+        const PAD = 30;
+        const PAD_TOP = 80;
+        const round = v => Math.round(v / 2) * 2;
+
+        const key = (x1, y1, x2, y2) => {
+          const rx1 = round(x1), ry1 = round(y1), rx2 = round(x2), ry2 = round(y2);
+          return rx1 < rx2 || (rx1 === rx2 && ry1 < ry2)
+            ? `${rx1},${ry1},${rx2},${ry2}`
+            : `${rx2},${ry2},${rx1},${ry1}`;
+        };
+
+        // Fill empty grid cells with blue blocks — done once; as grid items they
+        // reflow with the grid on their own, so they don't need redrawing.
+        const occupied = new Set();
+        cells.forEach(cell => {
+          const colParts = cell.style.gridColumn.split('/');
+          const rowParts = cell.style.gridRow.split('/');
+          const c1 = parseInt(colParts[0]);
+          const c2 = parseInt(colParts[1]);
+          const r1 = parseInt(rowParts[0]);
+          const r2 = parseInt(rowParts[1]);
+          for (let c = c1; c < c2; c++) {
+            for (let r = r1; r < r2; r++) {
+              occupied.add(`${c},${r}`);
+            }
+          }
+        });
+
+        for (let c = 1; c <= 24; c++) {
+          for (let r = 1; r <= 18; r++) {
+            if (!occupied.has(`${c},${r}`)) {
+              const gap = document.createElement('div');
+              gap.style.gridColumn = `${c}/${c+1}`;
+              gap.style.gridRow    = `${r}/${r+1}`;
+              gap.style.padding    = '5px';
+              const inner = document.createElement('div');
+              inner.style.width      = '100%';
+              inner.style.height     = '100%';
+              inner.style.background = '#5a7fa8';
+              inner.style.opacity    = '1';
+              gap.appendChild(inner);
+              layout.appendChild(gap);
+            }
+          }
+        }
+
+        const drawLine = (x1, y1, x2, y2) => {
+          const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+          line.setAttribute('x1', x1);
+          line.setAttribute('y1', y1);
+          line.setAttribute('x2', x2);
+          line.setAttribute('y2', y2);
+          line.setAttribute('stroke', COLOR);
+          line.setAttribute('stroke-width', '1');
+          line.setAttribute('stroke-dasharray', DASH);
+          svg.appendChild(line);
+        };
+
+        // (Re)compute the dashed lines from the cells' current pixel sizes.
+        // Re-run on resize so the lines track the grid like they do on load.
+        function redraw() {
+          const W = window.innerWidth;
+          const H = window.innerHeight;
+          while (svg.firstChild) svg.removeChild(svg.firstChild);  // clear old lines
+
+          // A line ending within reach of the outer border is stretched to the window's edge. The reach is
+          // 200px on a 1440 x 900 window and larger; smaller windows scale it down (on a sideways phone a
+          // fixed 200px is half the height, which stretched lines across the maps above and below).
+          const reachX = Math.min(200, 200 * W / 1440), reachY = Math.min(200, 200 * H / 900);
+          const edges = new Map();
+          cells.forEach(cell => {
+            const r = cell.getBoundingClientRect();
+            const { left: l, top: t, right: ri, bottom: b } = r;
+            const sides = [
+              [l, t, ri, t],
+              [ri, t, ri, b],
+              [l, b, ri, b],
+              [l, t, l,  b],
+            ];
+            sides.forEach(([x1,y1,x2,y2]) => {
+              const k = key(x1,y1,x2,y2);
+              if (edges.has(k)) {
+                edges.delete(k);
+              } else {
+                edges.set(k, [x1,y1,x2,y2]);
+              }
+            });
+          });
+
+          edges.forEach(([x1,y1,x2,y2]) => {
+            let ex1 = x1, ey1 = y1, ex2 = x2, ey2 = y2;
+            const isHorizontal = round(y1) === round(y2);
+            const isVertical   = round(x1) === round(x2);
+
+            if (isHorizontal) {
+              if (round(x1) <= PAD + reachX)     ex1 = 0;
+              if (round(x2) >= W - PAD - reachX) ex2 = W;
+            }
+            if (isVertical) {
+              if (round(y1) <= PAD_TOP + reachY) ey1 = 0;
+              if (round(y2) >= H - PAD - reachY) ey2 = H;
+            }
+
+            drawLine(ex1, ey1, ex2, ey2);
+          });
+
+          drawLine(0, 0, W, 0);
+          drawLine(0, H, W, H);
+          drawLine(0, 0, 0, H);
+          drawLine(W, 0, W, H);
+        }
+
+        redraw();
+
+        // Redraw on resize (throttled to one redraw per animation frame)
+        let resizeRaf;
+        window.addEventListener('resize', () => {
+          cancelAnimationFrame(resizeRaf);
+          resizeRaf = requestAnimationFrame(redraw);
+        });
+      });
+    </script>
+  </body>
+</html>
