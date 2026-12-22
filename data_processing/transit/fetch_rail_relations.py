@@ -155,7 +155,7 @@ print(f"\nTotal: {len(all_features)} features  ({main_n} main  {ext_n} extended)
 
 geo = {"type": "FeatureCollection", "features": all_features}
 
-# Written straight into the website's data folder (run this script from projects/transit/).
+# Written straight into the website's data folder (run this script from data_processing/transit/).
 OUTPUTS = [
     "../../website/public/transit/rail_corridor.geojson",
 ]

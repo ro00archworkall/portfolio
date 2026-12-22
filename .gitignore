@@ -19,13 +19,13 @@ node_modules/
 .DS_Store
 
 # transit model: downloaded census files and the tables the scripts rebuild
-projects/transit/mi_od_main_JT01_2021.csv*
-projects/transit/mi_xwalk.csv.gz
-projects/transit/corridor_od_*.csv
-projects/transit/corridor_with_times.csv
-projects/transit/output_*.csv
-projects/transit/station_mileposts.csv
-projects/transit/transit_flows.json
+data_processing/transit/mi_od_main_JT01_2021.csv*
+data_processing/transit/mi_xwalk.csv.gz
+data_processing/transit/corridor_od_*.csv
+data_processing/transit/corridor_with_times.csv
+data_processing/transit/output_*.csv
+data_processing/transit/station_mileposts.csv
+data_processing/transit/transit_flows.json
 
 # Python
 .venv/
