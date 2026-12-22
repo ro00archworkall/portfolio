@@ -1,0 +1,191 @@
+---
+import { getImage } from 'astro:assets';
+import { BAND_CELLS } from './band-cells';
+
+const { bandNumber } = Astro.props;
+
+// ---------------------------------------------------------------------------
+// AUTOMATIC PLACEMENT
+//
+// Drop images straight into  src/bandimages/band-<n>/  — no cell folders, no
+// renaming. The band folder is the domain; this file decides which cell each
+// image lands in, at build time.
+//
+//   • Prefix a filename with `hero-`  → that image claims the 13x13 centrepiece.
+//   • Optional brightness             → `@<number>` in the filename, e.g.
+//                                       photo@1.25.jpg -> filter: brightness(1.25).
+//   • More images than cells          → the extras are ignored.
+//   • More cells than images          → the rest stay plain colour.
+//
+// THE RULE
+//
+// An image's pixel count sets a hard CEILING on the cell size it may occupy,
+// because a grid unit needs roughly PX_PER_UNIT pixels of image to look sharp:
+//
+//     ceiling = largest Fibonacci size <= min(width, height) / PX_PER_UNIT
+//
+// That judgement is ABSOLUTE. It compares an image to a pixel budget, never to
+// the other images in its band — so a band holding five weak screenshots fills
+// five mid-size cells rather than promoting its best member to the centrepiece.
+// Checked against the 82 hand-placed images this replaced, it agreed with 80 of
+// them and demoted exactly the two that were visibly soft.
+//
+// Astro hands us width/height for free on a glob import, so none of this needs
+// a dependency, a manifest, or a command to run after adding a file.
+// ---------------------------------------------------------------------------
+
+/** Pixels of image wanted per grid unit. The one tunable number: raise it to
+ *  demand sharper images, lower it if too much gets demoted. Calibrated so a
+ *  13x13 cell wants ~780px, which is a MacBook retina screen. */
+const PX_PER_UNIT = 60;
+
+/** Cell sizes actually present in the grid, largest first. */
+const FIB = [13, 8, 5, 3, 2, 1];
+
+/** Cells the menu sits on top of, in every band.
+ *
+ *  .hero-sidebar is `position: fixed` at `left: calc(9 * var(--col))` and
+ *  `width: calc(3 * var(--col))` with --col = 100/51 vw, so it covers grid
+ *  columns 10-12 at every scroll position. The `f` cells are `grid-column:
+ *  10 / 13` — the same three columns. An image placed here is permanently
+ *  behind a translucent blue panel, so nothing is placed here at all. */
+const MENU_CELLS = new Set(['f-1', 'f-2', 'f-3', 'f-4', 'f-fill-1', 'f-fill-2', 'f-fill-3']);
+
+/** How many of the largest cells the override folder may claim. */
+const OVERRIDE_SLOTS = 8;
+
+interface Candidate {
+	url: string;
+	brightness: string | null;
+	ceiling: number;
+	forced: boolean;
+	hero: boolean;
+	file: string;
+	meta: ImageMetadata;
+}
+
+// Images are assets rather than plain URLs here, so each module carries
+// { src, width, height, format } — that is where the ceiling comes from.
+// src/normalized/ mirrors src/bandimages/ exactly, with the lighting correction
+// baked in — see tools/normalize-bands.mjs, which runs ahead of both `dev` and
+// `build`. Drop files in bandimages/; this reads the corrected copies.
+const imageModules = import.meta.glob<{ default: ImageMetadata }>(
+	'../normalized/**/*.{jpg,jpeg,png,webp,gif,avif,JPG,JPEG,PNG,WEBP,GIF,AVIF}',
+	{ eager: true }
+);
+
+const candidates: Candidate[] = [];
+for (const rawPath of Object.keys(imageModules).sort()) {
+	const parts = rawPath.split('/');
+	const file = parts.pop()!;
+	// band-<n>/photo.jpg, or band-<n>/override/photo.jpg
+	const parent = parts.pop();
+	const forced = parent === 'override';
+	const bandDir = forced ? parts.pop() : parent;
+	if (bandDir?.match(/^band-(\d+)$/)?.[1] !== String(bandNumber)) continue;
+
+	const meta = imageModules[rawPath].default;
+	const shortSide = Math.min(meta.width, meta.height);
+	const ceiling = FIB.find((size) => size <= shortSide / PX_PER_UNIT) ?? 1;
+
+	candidates.push({
+		url: meta.src,
+		brightness: file.match(/@([0-9.]+)\.[^.]+$/)?.[1] ?? null,
+		ceiling,
+		forced,
+		hero: /^hero-/i.test(file),
+		file,
+		meta,
+	});
+}
+
+// The menu's cells are dropped before anything is assigned, so they are simply
+// not part of the grid as far as placement is concerned.
+const placeableCells = BAND_CELLS.filter((cell) => !MENU_CELLS.has(cell.name));
+
+/** Best first: more pixels means more room to spend. `hero-` jumps the queue. */
+const byQuality = (a: Candidate, b: Candidate) =>
+	Number(b.hero) - Number(a.hero) || b.ceiling - a.ceiling || a.file.localeCompare(b.file);
+
+const forced = candidates.filter((c) => c.forced).sort(byQuality);
+const normal = candidates.filter((c) => !c.forced).sort(byQuality);
+
+const placement: Record<string, Candidate> = {};
+
+// Pass 1 — the override folder claims the largest cells outright. This IGNORES
+// the resolution ceiling on purpose: it is a manual override, so it does what
+// it is told and warns rather than quietly demoting.
+for (const cell of placeableCells.slice(0, OVERRIDE_SLOTS)) {
+	const image = forced.shift();
+	if (!image) break;
+	placement[cell.name] = image;
+	if (image.ceiling < cell.size) {
+		console.warn(
+			`[bands] band-${bandNumber}/override/${image.file} forced into a ${cell.size}x${cell.size} ` +
+			`cell but only has the pixels for ${image.ceiling}x${image.ceiling} — it will look soft.`
+		);
+	}
+}
+if (forced.length) {
+	console.warn(
+		`[bands] band-${bandNumber}/override holds more than ${OVERRIDE_SLOTS} images; ` +
+		`${forced.length} fell back to normal placement.`
+	);
+	normal.push(...forced.splice(0));
+	normal.sort(byQuality);
+}
+
+// Pass 2 — everything else, biggest cell first. A candidate whose ceiling is
+// below the current cell waits for a cell it can fill; the ceiling is a
+// maximum, not a reservation.
+for (const cell of placeableCells) {
+	if (!normal.length) break;
+	if (placement[cell.name]) continue;
+	const index = normal.findIndex((c) => c.ceiling >= cell.size);
+	if (index === -1) continue;          // nothing sharp enough for a cell this big
+	placement[cell.name] = normal.splice(index, 1)[0];
+}
+
+// Each image is shipped at the size of the cell it landed in, not its full
+// size. The browser keeps every visible image decoded in memory at full size;
+// at full size the six bands came to ~107 megapixels (~430 MB), more than it
+// will hold, so fast scrolling dropped images and re-decoded them (flicker).
+// PX_PER_CELL_UNIT covers one grid unit on a 2560px-wide retina screen
+// (2560 / 51 * 2 = 100). The full file is kept on the cell for the lightbox.
+// GIFs keep their original file so they still animate.
+const PX_PER_CELL_UNIT = 100;
+const cellSize = Object.fromEntries(BAND_CELLS.map((c) => [c.name, c.size]));
+const displayUrl: Record<string, string> = {};
+for (const [cell, img] of Object.entries(placement)) {
+	if (/\.gif$/i.test(img.file)) continue;
+	// Cells are square and `cover` crops to the centre, so crop the same way
+	// here; never upscale past the image's short side.
+	const side = Math.min(cellSize[cell] * PX_PER_CELL_UNIT, img.meta.width, img.meta.height);
+	const resized = await getImage({ src: img.meta, width: side, height: side, fit: 'cover', position: 'center', format: 'webp' });
+	displayUrl[cell] = resized.src;
+}
+
+function styleFor(cell: string): string | undefined {
+	const img = placement[cell];
+	if (!img) return undefined;
+	const base = `background:url('${displayUrl[cell] ?? img.url}') center / cover no-repeat;`;
+	return img.brightness ? `${base}filter:brightness(${img.brightness});` : base;
+}
+
+/** An animated GIF does not reliably start animating as a CSS background, so
+ *  index.astro swaps a real <img> into any cell tagged here. The tag carries
+ *  the URL because placement decides which cell that is — hard-coding the cell
+ *  put the gif on top of whatever image actually landed there. */
+function gifSrcFor(cell: string): string | undefined {
+	const img = placement[cell];
+	return img && /\.gif$/i.test(img.file) ? img.url : undefined;
+}
+---
+
+<div class={`band band-${bandNumber}`}>
+	<div class="grid">
+		{BAND_CELLS.map((cell) => (
+			<div class={`unit ${cell.name}`} style={styleFor(cell.name)} data-gif={gifSrcFor(cell.name)} data-full={placement[cell.name]?.url}></div>
+		))}
+	</div>
+</div>

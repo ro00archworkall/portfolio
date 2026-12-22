@@ -1,0 +1,912 @@
+---
+import FibonacciBand from '../components/FibonacciBand.astro';
+---
+
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<link rel="icon" href="/favicon.ico" />
+		<meta name="viewport" content="width=device-width" />
+		<title>David Roush</title>
+		<meta name="theme-color" content="#4A6B63" />   <!-- the mat green: Safari's bars and the strips beside a phone's notch -->
+		<meta name="generator" content={Astro.generator} />
+		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;700&display=swap" rel="stylesheet">
+		<style is:global>
+			* {
+				box-sizing: border-box;
+				margin: 0;
+				padding: 0;
+			}
+
+			html, body {
+				margin: 0;
+				padding: 0;
+				background: #f0ede6;
+				overflow-x: hidden;
+			}
+			/* The page's own color under the mat is the mat's green, so anything outside the mat is one
+			   color: a phone held sideways leaves strips beside the notch / rounded corners that Safari
+			   fills with a color sampled from the page, and with cream here as well as the green mat it
+			   picked differently on each side and each load. */
+			html { background: #4A6B63; }
+
+			.bands-container {
+				display: flex;
+				flex-direction: column;
+				gap: 0;
+				margin: 0;
+				padding: 0;
+			}
+
+			.band {
+				width: 100%;
+				display: block;
+				margin: 0;
+				padding: 0;
+				font-size: 0;  /* removes whitespace-text rendering between bands */
+			}
+
+			/* The page itself never scrolls. The bands sit in a fixed frame the
+			   size of the window, and the script slides each band into place with
+			   a transform (see "band position" in the script). Safari's own
+			   scrolling dropped bands near the screen edge while they were still
+			   visible; with no browser scrolling there is one source of truth for
+			   where everything is. */
+			.bands-container {
+				position: fixed;
+				inset: 0;
+				overflow: hidden;
+			}
+
+			.band {
+				position: absolute;
+				top: 0;
+				left: 0;
+				width: 100%;
+				border-bottom: 30px solid transparent;  /* gap between bands shows the mat */
+				will-change: transform;  /* each band is its own layer, moved without redrawing */
+			}
+
+			/* The grid itself — same as before */
+			.grid {
+				display: grid;
+				grid-template-columns: repeat(51, 1fr);
+				grid-template-rows: repeat(13, 1fr);
+				gap: 0;
+				width: 100%;
+				height: 25vw;
+				margin-bottom: -2px;  
+			}
+
+			.unit { position: relative; }
+
+			/* Cutting mat behind the bands, drawn by tools/mat/mat.cpp.
+			   It is its own fixed layer (not a body background, which the browser
+			   repaints while scrolling and so drifts slightly). The mat is 51
+			   half-inch columns wide and drawn at exactly 100vw, so each of its
+			   columns is one page column (--col) and its vertical lines sit on the
+			   cell edges. Its color fills any space above/below on tall windows. */
+			body { background: transparent; }
+			body::before {
+				content: '';
+				position: fixed;
+				inset: 0;
+				z-index: -1;
+				background: #4A6B63 url('/cutting-mat.svg') center / 100% auto no-repeat;
+				will-change: transform;  /* own compositor layer: never repainted on scroll */
+				pointer-events: none;
+			}
+
+			/* Cells with an image (placement gives them an inline style) are cut
+			   prints: trimmed in from the cell edge so a sliver of mat shows between
+			   neighbours, with a tight contact shadow plus a soft lift shadow.
+			   z-index puts them above the empty cells, which stay clear. */
+			.unit[style] {
+				z-index: 1;
+				margin: 0.15vw;
+				box-shadow: 0 1px 1px rgba(0, 0, 0, 0.30), 0 4px 10px rgba(0, 0, 0, 0.25);
+			}
+
+			.unit::after {
+				content: '';
+				position: absolute;
+				inset: 0;
+				background: #1a1a1a;   /* dim. For lighten, swap to #f0ede6 */
+				opacity: 0;
+				transition: opacity 0.2s ease;
+				pointer-events: none;  /* never blocks the lightbox click */
+			}
+			.unit.has-image:hover::after {
+				opacity: 0.12;        /* strength — lower is subtler */
+			}
+
+			::-webkit-scrollbar {
+				display: none;
+			}
+
+			html {
+				scrollbar-width: none;  /* Firefox */
+				-ms-overflow-style: none;  /* IE/Edge */
+			}
+
+			:root {
+				--col: 1.9608vw;
+				--row: 1.9231vw;
+			}
+
+			.lightbox {
+				position: fixed;
+				inset: 0;
+				z-index: -1;
+				visibility: hidden;
+				opacity: 0;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				background: rgba(26, 26, 26, 0.92);
+				cursor: zoom-out;
+				transition: opacity 0.3s ease, visibility 0s linear 0.3s;
+			}
+
+			.lightbox.open { 
+				z-index: 1000; 
+				visibility: visible;
+				opacity: 1;
+				transition: opacity 0.3s ease, visibility 0s linear 0s;
+			}
+
+			.lightbox img {
+				max-width: 90vw;
+				max-height: 90vh;
+				width: auto;
+				height: auto;
+				transform: scale(0.92); /* Shrinks slightly when closing/closed */
+				transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+			}
+
+			.lightbox.open img {
+				transform: scale(1); /* Grows to full size when opened */
+			}
+
+			/* Upgraded Sleek Architectural Button */
+			.lightbox-close {
+				position: absolute;
+				z-index: 10;
+				top: 2.5vw;
+				right: 3.5vw;
+				background: #f0ede6;
+				color: #4A6B63;  /* mat green */
+				padding: 0.6vw 1.4vw;
+				font-family: 'Inter', sans-serif;
+				font-weight: 500;
+				font-size: 1.1vw;
+				letter-spacing: 0.08em;
+				text-transform: uppercase;
+				cursor: pointer;
+				pointer-events: auto; /* Active & fully interactive */
+				transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+			}
+
+			.lightbox-close:hover {
+				background: rgba(240, 237, 230, 0.12);
+				color: rgba(240, 237, 230, 1);
+				border-color: rgba(240, 237, 230, 0.5);
+			}
+
+			.n-row, .t-row {
+			transition: filter 0.15s ease;
+			}
+
+			.n-row:hover, .t-row:hover {
+			filter: brightness(0.90);   /* 5% dimmer */
+			}
+
+			.hero-wrapper {
+				position: fixed;
+				top: 50%;
+				left: calc(9 * var(--col));
+				transform: translateY(-50%);
+				display: flex;
+				align-items: center;
+				z-index: 100;
+			}
+
+			.hero-sidebar {
+			width: calc(3 * var(--col));
+			height: 100vh;
+			background: rgba(255, 255, 255, 0.45);  /* tracing paper over the mat */
+			backdrop-filter: blur(3px);
+			-webkit-backdrop-filter: blur(3px);
+			box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+			flex-shrink: 0;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: space-evenly;
+			cursor: pointer;
+			font-family: 'Inter', sans-serif;
+			font-weight: 700;
+			font-size: 1.8vw;
+			color: #1a1a1a;
+			letter-spacing: 0.1em;
+		}
+
+		.hero-sidebar::after {
+			content: '';
+			position: absolute;
+			top: 0;
+			left: 0;
+			width: 100%;
+			height: 100%;
+			background: rgba(240, 237, 230, 0);
+			transition: background 0.1s ease;
+			pointer-events: none;
+		}
+
+		.hero-sidebar {
+			position: relative;
+		}
+
+		.hero-sidebar:hover::after {
+			background: rgba(240, 237, 230, 0.15);
+		}
+
+			/* Nav appears as a 2x2 grid coterminous with g-1 / h-1 / g-2 / h-2
+			   of the centered band. Positioned independently of .hero-wrapper. */
+			.hero-nav {
+				position: fixed;
+				top: calc(50vh - 12.5vw);
+				left: calc(12 * var(--col));
+				width: calc(10 / 51 * 100vw);
+				height: calc(10.05 / 13 * 25vw);
+				display: grid;
+				grid-template-columns: 1fr 1fr;
+				grid-template-rows: 1fr 1fr;
+				opacity: 0;
+				pointer-events: none;
+				transition: opacity 0.4s ease;
+				z-index: 100;
+			}
+
+			body.menu-open .hero-nav {
+				opacity: 1;
+				pointer-events: all;
+			}
+
+		.hero-nav a {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			text-align: center;
+			overflow: hidden;
+			background: rgba(255, 255, 255, 0.55);  /* tracing paper, like the menu column */
+			backdrop-filter: blur(3px);
+			-webkit-backdrop-filter: blur(3px);
+			color: #1a1a1a;
+			text-decoration: none;
+			font-family: 'Inter', sans-serif;
+			font-weight: 600;
+			font-size: 1.4vw;
+			letter-spacing: 0.05em;
+			border: 0.2px solid rgba(26, 26, 26, 0.25);
+			transition: background 0.2s ease;
+		}
+
+			.hero-nav a:hover {
+				background: rgba(255, 255, 255, 0.75);
+			}
+
+			/* Cream info panel over the rightmost largest cell (k-1) of the centered
+			   band. Aligned with the same grid the nav uses: k-1 is grid-column 39/52
+			   (starts at 38 cols in, 13 cols wide) and spans the full band height. */
+			.hero-info {
+				position: fixed;
+				top: calc(50vh - 12.5vw);
+				left: calc(38 * var(--col));
+				width: calc(13 * var(--col));
+				height: calc(13 * var(--row));
+				background: rgba(240, 237, 230, 0.95);
+				color: #1a1a1a;
+				font-family: 'Inter', sans-serif;
+				font-weight: 500;
+				font-size: 1.1vw;
+				line-height: 1.5;
+				padding: 1.2vw 1.6vw;
+				box-sizing: border-box;
+				overflow: hidden;
+				opacity: 0;
+				pointer-events: none;
+				transition: opacity 0.4s ease;
+				z-index: 100;
+			}
+
+			body.menu-open .hero-info {
+				opacity: 1;
+				pointer-events: all;
+			}
+
+			.hero-info p { font-size: calc(1.075vw * var(--about-scale, 1)); }   /* --about-scale: set by positionPanel() so the text fits */
+			.hero-info p + p { margin-top: 0.6em; }
+			.hero-info strong { font-weight: 700; }
+			.hero-info .see  { color: #C8372D; }   /* site red */
+			.hero-info .how  { color: #5A7FA8; }   /* site blue (resume headings, links) */
+			.hero-info .what { color: #4A6B63; }   /* cutting-mat green (tools/mat/mat.cpp BASE_COLOR) */
+
+			/* "About this site" callout: label + dashed leader in the row above the
+			   band, running from column 22 (left edge of the sketches) to the panel's
+			   left edge (column 38), with a tick down to the panel's top. */
+			.hero-info-label {
+				position: fixed;
+				top: calc(50vh - 12.5vw - var(--row));
+				left: calc(22 * var(--col));
+				width: calc(17 * var(--col));   /* one mat square past the panel's left edge */
+				height: var(--row);
+				display: flex;
+				align-items: center;
+				gap: 0;
+				font-family: 'Courier New', Courier, monospace;
+				font-weight: 700;
+				font-size: 1.6vw;
+				color: #C8372D;
+				white-space: nowrap;
+				opacity: 0;
+				pointer-events: none;
+				transition: opacity 0.4s ease;
+				z-index: 101;   /* above the panel, so the tick lands on it */
+			}
+			.hero-info-label span {
+				background: rgba(240, 237, 230, 0.9);
+				padding: 0.15vw 0.5vw;
+			}
+			.hero-info-label i {
+				flex: 1;
+				position: relative;
+				height: 4px;
+				align-self: center;
+				background: repeating-linear-gradient(to left, #C8372D 0 12px, transparent 12px 20px);
+			}
+			.hero-info-label i::after {
+				content: '';
+				position: absolute;
+				right: 0;
+				top: 0;
+				height: calc(var(--row) / 2 + var(--col) / 2);   /* to the panel top, then half a mat square onto it */
+				border-left: 4px solid #C8372D;
+			}
+			body.menu-open .hero-info-label { opacity: 1; }
+
+			/* ── PHONES, UPRIGHT: for now, a note asking to turn the phone sideways ──
+			   (An upright design for this page is still to come; sideways shows the desktop page.) */
+			#rotate-note { display: none; }
+			@media (max-width: 600px) and (orientation: portrait) {
+				#rotate-note {
+					display: flex; position: fixed; inset: 0; z-index: 99999; background: #4A6B63;
+					flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+					padding: 0 40px; text-align: center;
+				}
+				#rotate-note .phone {   /* a phone outline, lying on its side */
+					width: 64px; height: 36px; border: 2px solid #f0ede6; border-radius: 6px; position: relative;
+				}
+				#rotate-note .phone::after {   /* its button */
+					content: ''; position: absolute; right: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px;
+					border-radius: 50%; background: #f0ede6;
+				}
+				#rotate-note .sub { font-family: 'Inter', sans-serif; font-weight: 500; font-size: 1rem; letter-spacing: 0.04em; line-height: 1.6; color: #f0ede6; }
+			}
+
+
+			/* Column 1 — thirteen 1×1 cells */
+			.a-1  { grid-column: 1; grid-row: 1; }
+			.a-2  { grid-column: 1; grid-row: 2; }
+			.a-3  { grid-column: 1; grid-row: 3; }
+			.a-4  { grid-column: 1; grid-row: 4; }
+			.a-5  { grid-column: 1; grid-row: 5; }
+			.a-6  { grid-column: 1; grid-row: 6; }
+			.a-7  { grid-column: 1; grid-row: 7; }
+			.a-8  { grid-column: 1; grid-row: 8; }
+			.a-9  { grid-column: 1; grid-row: 9; }
+			.a-10 { grid-column: 1; grid-row: 10; }
+			.a-11 { grid-column: 1; grid-row: 11; }
+			.a-12 { grid-column: 1; grid-row: 12; }
+			.a-13 { grid-column: 1; grid-row: 13; }
+
+			/* Column 2 */
+			.b-1  { grid-column: 2; grid-row: 1; }
+			.b-2  { grid-column: 2; grid-row: 2; }
+			.b-3  { grid-column: 2; grid-row: 3; }
+			.b-4  { grid-column: 2; grid-row: 4; }
+			.b-5  { grid-column: 2; grid-row: 5; }
+			.b-6  { grid-column: 2; grid-row: 6; }
+			.b-7  { grid-column: 2; grid-row: 7; }
+			.b-8  { grid-column: 2; grid-row: 8; }
+			.b-9  { grid-column: 2; grid-row: 9; }
+			.b-10 { grid-column: 2; grid-row: 10; }
+			.b-11 { grid-column: 2; grid-row: 11; }
+			.b-12 { grid-column: 2; grid-row: 12; }
+			.b-13 { grid-column: 2; grid-row: 13; }
+
+			.c-1 { grid-column: 3 / 5; grid-row: 1 / 3; }
+			.c-2 { grid-column: 3 / 5; grid-row: 3 / 5; }
+			.c-3 { grid-column: 3 / 5; grid-row: 5 / 7; }
+			.c-4 { grid-column: 3 / 5; grid-row: 7 / 9; }
+			.c-5 { grid-column: 3 / 5; grid-row: 9 / 11; }
+			.c-6 { grid-column: 3 / 5; grid-row: 11 / 13; }
+
+			.d-1 { grid-column: 5 / 7; grid-row: 1 / 3; }
+			.d-2 { grid-column: 5 / 7; grid-row: 3 / 5; }
+			.d-3 { grid-column: 5 / 7; grid-row: 5 / 7; }
+			.d-4 { grid-column: 5 / 7; grid-row: 7 / 9; }
+			.d-5 { grid-column: 5 / 7; grid-row: 9 / 11; }
+			.d-6 { grid-column: 5 / 7; grid-row: 11 / 13; }
+
+			.e-1 { grid-column: 7 / 10; grid-row: 1 / 4; }
+			.e-2 { grid-column: 7 / 10; grid-row: 4 / 7; }
+			.e-3 { grid-column: 7 / 10; grid-row: 7 / 10; }
+			.e-4 { grid-column: 7 / 10; grid-row: 10 / 13; }
+
+			.f-1 { grid-column: 10 / 13; grid-row: 1 / 4; }
+			.f-2 { grid-column: 10 / 13; grid-row: 4 / 7; }
+			.f-3 { grid-column: 10 / 13; grid-row: 7 / 10; }
+			.f-4 { grid-column: 10 / 13; grid-row: 10 / 13; }
+
+			.g-1 { grid-column: 13 / 18; grid-row: 1 / 6; }
+			.g-2 { grid-column: 13 / 18; grid-row: 6 / 11; }
+
+			.h-1 { grid-column: 18 / 23; grid-row: 1 / 6; }
+			.h-2 { grid-column: 18 / 23; grid-row: 6 / 11; }
+
+			.i-1 { grid-column: 23 / 31; grid-row: 1 / 9; }
+
+			.j-1 { grid-column: 31 / 39; grid-row: 1 / 9; }
+
+			.k-1 { grid-column: 39 / 52; grid-row: 1 / 14; }
+
+			/* Fill cells */
+			.c-fill-1 { grid-column: 3; grid-row: 13; }
+			.c-fill-2 { grid-column: 4; grid-row: 13; }
+			.d-fill-1 { grid-column: 5; grid-row: 13; }
+			.d-fill-2 { grid-column: 6; grid-row: 13; }
+			.e-fill-1 { grid-column: 7; grid-row: 13; }
+			.e-fill-2 { grid-column: 8; grid-row: 13; }
+			.e-fill-3 { grid-column: 9; grid-row: 13; }
+			.f-fill-1 { grid-column: 10; grid-row: 13; }
+			.f-fill-2 { grid-column: 11; grid-row: 13; }
+			.f-fill-3 { grid-column: 12; grid-row: 13; }
+
+			.g-fill-3  { grid-column: 13 / 16; grid-row: 11 / 14; }
+			.g-fill-2  { grid-column: 16 / 18; grid-row: 11 / 13; }
+			.g-fill-1a { grid-column: 16; grid-row: 13; }
+			.g-fill-1b { grid-column: 17; grid-row: 13; }
+
+			.h-fill-3  { grid-column: 18 / 21; grid-row: 11 / 14; }
+			.h-fill-2  { grid-column: 21 / 23; grid-row: 11 / 13; }
+			.h-fill-1a { grid-column: 21; grid-row: 13; }
+			.h-fill-1b { grid-column: 22; grid-row: 13; }
+
+			.i-fill-5  { grid-column: 23 / 28; grid-row: 9 / 14; }
+			.i-fill-3  { grid-column: 28 / 31; grid-row: 9 / 12; }
+			.i-fill-2  { grid-column: 28 / 30; grid-row: 12 / 14; }
+			.i-fill-1a { grid-column: 30; grid-row: 12; }
+			.i-fill-1b { grid-column: 30; grid-row: 13; }
+
+			.j-fill-5  { grid-column: 31 / 36; grid-row: 9 / 14; }
+			.j-fill-3  { grid-column: 36 / 39; grid-row: 9 / 12; }
+			.j-fill-2  { grid-column: 36 / 38; grid-row: 12 / 14; }
+			.j-fill-1a { grid-column: 38; grid-row: 12; }
+			.j-fill-1b { grid-column: 38; grid-row: 13; }
+
+			/* BAND 1 IMAGES */
+			/* BAND 2 IMAGES */
+			/* c column */
+
+			/* d column */
+
+			/* e column */
+
+			/* f column */
+
+			/* i column */
+
+			/* j column */
+
+			/* k column */
+
+			/* BAND 3 IMAGES */
+			/* c column */
+
+			/* d column */
+
+			/* i column */
+
+			/* j column */
+
+			/* k column */
+
+			/* BAND 4 IMAGES */
+			/* i column — second-largest cell type (8×8) */
+
+			/* BAND 6 IMAGES */
+			/* i / j columns — second-largest cell type (8×8) */
+
+
+
+
+		</style>
+	</head>
+		<body>
+
+
+		<!-- shown only on an upright phone (see #rotate-note in the styles) -->
+		<div id="rotate-note">
+			<div class="phone"></div>
+			<div class="sub">Please turn your phone sideways to view this page.</div>
+		</div>
+
+		<div class="hero-wrapper">
+			<div class="hero-sidebar">
+				<span>Menu</span>
+			</div>
+		</div>
+
+		<nav class="hero-nav">
+			<a href="/projects">Projects</a>
+			<a href="/architecture">Architecture</a>
+			<a href="/resume">Resume</a>
+			<a href="/maps">Maps</a>
+		</nav>
+
+		<div class="hero-info-label" aria-hidden="true"><span>About this site</span><i></i></div>
+		<div class="hero-info">
+			<p>Hi, I'm David, and this website was created as a container of my work between design, data, computer science, and a little engineering. That means this is really a systems engineering site.</p>
+			<p>Through my work and its presentation on this site I argue that what information is, and how it is presented or produced, are functionally the same.</p>
+			<p><strong>This innate unity is overlooked.</strong></p>
+			<p>Merging<br>
+			<span class="see">what we see</span>,<br>
+			<span class="how">how we see it</span>,<br>
+			<span class="what">and what it is</span>,<br>
+			<strong>can be the same as solving for many problems.</strong></p>
+		</div>
+
+			<div class="bands-container">
+				<FibonacciBand bandNumber="1" />
+				<FibonacciBand bandNumber="2" />
+				<FibonacciBand bandNumber="3" />
+				<FibonacciBand bandNumber="4" />
+				<FibonacciBand bandNumber="5" />
+				<FibonacciBand bandNumber="6" />
+			</div>
+
+		<div id="lightbox" class="lightbox" aria-hidden="true">
+			<button class="lightbox-close" aria-label="Close lightbox">Exit</button>
+			<img id="lightbox-img" alt="" />
+		</div>
+
+	<script>
+		window.addEventListener('load', () => {
+
+			const allUnits = document.querySelectorAll('.unit');
+			allUnits.forEach(unit => {
+				const bg = window.getComputedStyle(unit).backgroundImage;
+				if (bg && bg !== 'none') {
+					unit.classList.add('has-image');
+				}
+			});
+
+			const container = document.querySelector('.bands-container');
+			const sidebar = document.querySelector('.hero-sidebar');
+			const nav = document.querySelector('.hero-nav');
+			if (!container || !sidebar || !nav) return;
+
+			/* ---------- infinite-scroll loop ---------- */
+
+			/* The animated gif renders unreliably as a CSS background — Chrome won't
+			   start the animation until a user gesture/repaint, so it sits frozen when
+			   reached via the programmatic auto-scroll. A real <img> animates at once.
+			   Inject it BEFORE the templates are captured so cloned band-6's include it;
+			   the CSS background stays so the lightbox still opens the gif on click. */
+			/* Which cell holds a gif is decided by the placement algorithm, so the
+			   cell is found by its data-gif tag rather than named here. Naming it
+			   put the gif on top of whatever image placement had actually chosen
+			   for that cell. */
+			document.querySelectorAll('.unit[data-gif]').forEach(gifCell => {
+				if (gifCell.querySelector('img')) return;
+				const gif = document.createElement('img');
+				gif.src = gifCell.dataset.gif;
+				gif.alt = '';
+				gif.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block;';
+				gifCell.appendChild(gif);
+			});
+
+			/* ---------- band position ----------
+			   `offset` is how far down the page you are, in px; it is the only
+			   position there is. render() places every band from it: band i sits
+			   at i * stride - offset, wrapped around the loop so each band that
+			   leaves the top re-enters at the bottom. Everything that moves the
+			   page (wheel, keys, touch, the slow drift, the menu) calls moveBy().
+			   Two copies of the six bands are used so the loop is always taller
+			   than the window plus a band above and below it. */
+			const templates = Array.from(container.querySelectorAll('.band')).map(b => b.outerHTML).join('');
+			container.insertAdjacentHTML('beforeend', templates);
+			const bands = Array.from(container.children);
+
+			let stride = 0;  // one band plus its gap, measured (fractional at most widths)
+			let loop = 0;    // all bands end to end
+			let offset = window.innerHeight;  // open a screen down, as before
+
+			function measure() {
+				stride = bands[0].getBoundingClientRect().height;
+				loop = stride * bands.length;
+			}
+
+			function render() {
+				if (loop <= 0) return;
+				offset = ((offset % loop) + loop) % loop;  // keep it within one loop
+				const dpr = window.devicePixelRatio || 1;
+				bands.forEach((band, i) => {
+					let y = ((i * stride - offset) % loop + loop) % loop;
+					if (y > loop - stride) y -= loop;  // just above the top, not far below
+					y = Math.round(y * dpr) / dpr;     // whole device pixels keep images crisp
+					band.style.transform = `translate3d(0, ${y}px, 0)`;
+				});
+			}
+
+			function moveBy(dy) {
+				offset += dy;
+				render();
+			}
+
+			measure();
+			render();
+			window.addEventListener('resize', () => { measure(); render(); });
+
+			/* ---------- enter / exit menu ---------- */
+
+			let isOpen = false;
+			let isAnimating = false;
+
+			// The "nearest band" is the one whose grid is closest to viewport center.
+			// We measure the .grid (not the .band) because the band includes a 30px
+			// border-bottom that we don't want included in the centering math.
+			function findNearestGrid() {
+				const grids = document.querySelectorAll('.band .grid');
+				const vh = window.innerHeight;
+				let nearest = null;
+				let minDist = Infinity;
+				grids.forEach(g => {
+					const rect = g.getBoundingClientRect();
+					const dist = Math.abs(rect.top + rect.height / 2 - vh / 2);
+					if (dist < minDist) {
+						minDist = dist;
+						nearest = g;
+					}
+				});
+				return nearest;
+			}
+
+			// Slides the page by `delta` px over `duration` ms, easing out.
+			function smoothMoveBy(delta, duration = 600) {
+				return new Promise(resolve => {
+					if (Math.abs(delta) < 1) { resolve(); return; }
+					const startTime = performance.now();
+					let moved = 0;
+					function step(now) {
+						const t = Math.min(1, (now - startTime) / duration);
+						const eased = 1 - Math.pow(1 - t, 3); // ease-out cubic
+						moveBy(delta * eased - moved);
+						moved = delta * eased;
+						if (t < 1) requestAnimationFrame(step);
+						else resolve();
+					}
+					requestAnimationFrame(step);
+				});
+			}
+
+			async function openMenu() {
+				if (isOpen || isAnimating) return;
+				isAnimating = true;    // all user movement is ignored while this is set
+
+				const grid = findNearestGrid();
+				if (!grid) {
+					isAnimating = false;
+					return;
+				}
+
+				const rect = grid.getBoundingClientRect();
+				await smoothMoveBy(rect.top + rect.height / 2 - window.innerHeight / 2);
+				document.body.classList.add('menu-open');
+				positionPanel(grid);   // size the box to the real k-1 cell
+				isOpen = true;
+				isAnimating = false;
+			}
+
+			// Size the info box to the centered band's k-1 cell exactly, which avoids
+			// the sub-pixel drift between the CSS grid-variable math and the real
+			// layout.
+			function positionPanel(grid) {
+				const cell = grid && grid.querySelector('.k-1');
+				if (!cell) return;
+				const info = document.querySelector('.hero-info');
+				if (!info) return;
+				const nav = document.querySelector('.hero-nav'), label = document.querySelector('.hero-info-label');
+				const r = cell.getBoundingClientRect();
+				info.style.top    = r.top + 'px';
+				info.style.left   = r.left + 'px';
+				info.style.width  = r.width + 'px';
+				info.style.height = r.height + 'px';
+				// The links and the "About this site" label, placed from the same real band (their CSS
+				// uses 50vh, which in a phone's Safari counts the space under the address bar too, so
+				// they landed lower than the band). Links: from the top of their first cell (g-1).
+				// Label: the row just above the band, which starts where k-1 does.
+				const g1 = grid.querySelector('.g-1');
+				if (nav && g1) nav.style.top = g1.getBoundingClientRect().top + 'px';
+				if (label) label.style.top = (r.top - label.offsetHeight) + 'px';
+
+				// Text is sized to the window width, the box to the cell, so on some
+				// window shapes the text overflows. Start at full size and step down
+				// 2% at a time until it fits (never below 70%).
+				let scale = 1;
+				info.style.setProperty('--about-scale', scale);
+				while (info.scrollHeight > info.clientHeight && scale > 0.7) {
+					scale -= 0.02;
+					info.style.setProperty('--about-scale', scale);
+				}
+			}
+
+			function closeMenu() {
+				if (!isOpen || isAnimating) return;
+				document.body.classList.remove('menu-open');
+				isOpen = false;
+			}
+
+			sidebar.addEventListener('click', () => {
+				if (isOpen) closeMenu();
+				else openMenu();
+			});
+
+				/* ---------- slow auto-scroll ----------
+				   Drifts the page down slowly. Pauses 5s after any user scroll/swipe/key,
+				   and stops entirely while the menu or a lightbox image is open (resuming
+				   5s after exiting). Reads existing state (isAnimating, .menu-open,
+				   .lightbox.open) so nothing else needs changing. */
+				const lightboxEl = document.getElementById('lightbox');
+				const AUTO_SPEED = 40;      // px per second
+				const RESUME_DELAY = 5000;  // ms after a scroll / after exiting menu or lightbox
+				let autoPauseUntil = performance.now() + 3000;  // brief grace period on load
+				let autoLastFrame = performance.now();
+				let autoAccum = 0;
+				let autoWasBlocked = false;
+
+				function autoTick(now) {
+					const dt = Math.min((now - autoLastFrame) / 1000, 0.05); // clamp (e.g. tab was hidden)
+					autoLastFrame = now;
+
+					const blocked = isAnimating
+						|| document.body.classList.contains('menu-open')
+						|| (lightboxEl && lightboxEl.classList.contains('open'));
+					if (autoWasBlocked && !blocked) autoPauseUntil = now + RESUME_DELAY; // just exited
+					autoWasBlocked = blocked;
+
+					if (!blocked && now >= autoPauseUntil) {
+						autoAccum += AUTO_SPEED * dt;
+						const whole = Math.floor(autoAccum);
+						if (whole >= 1) { moveBy(whole); autoAccum -= whole; }
+					} else {
+						autoAccum = 0; // don't bank scroll during a pause
+					}
+					requestAnimationFrame(autoTick);
+				}
+				requestAnimationFrame(autoTick);
+
+				/* ---------- user input, with a max speed ----------
+				   Wheel/trackpad, keys and touch all add distance to `wheelPending`;
+				   every frame the page moves at most MAX_BANDS_PER_SEC worth of it.
+				   `wheelPending` is itself capped so a big flick stops soon after you
+				   let go, instead of draining for seconds. Pinch-zoom (ctrlKey) is
+				   left to the browser. */
+				const MAX_BANDS_PER_SEC = 4;    // the one tunable number
+				const MAX_PENDING_SEC = 0.4;    // how much flick can be "banked" ahead
+								let wheelPending = 0;
+				let wheelLastFrame = performance.now();
+
+				const maxSpeed = () => MAX_BANDS_PER_SEC * stride;  // px per second; stride changes on resize
+				const userMoving = () => !isAnimating && !document.body.classList.contains('menu-open');
+
+				function addPending(dy) {
+					const cap = maxSpeed() * MAX_PENDING_SEC;
+					wheelPending = Math.max(-cap, Math.min(cap, wheelPending + dy));
+				}
+
+				window.addEventListener('wheel', function (e) {
+					if (e.ctrlKey) return;  // pinch-zoom
+					e.preventDefault();
+					if (!userMoving()) return;
+					// deltaMode: 0 = pixels, 1 = lines, 2 = pages
+					const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
+					addPending(e.deltaY * unit);
+				}, { passive: false });
+
+				// The page no longer scrolls, so the scrolling keys are handled here.
+				const KEY_STEP = {
+					ArrowDown: 80, ArrowUp: -80,
+					PageDown: 0.85, PageUp: -0.85, ' ': 0.85,  // fractions of the window
+				};
+				window.addEventListener('keydown', function (e) {
+					if (!(e.key in KEY_STEP) || !userMoving()) return;
+					e.preventDefault();
+					let step = KEY_STEP[e.key];
+					if (Math.abs(step) < 1) step *= window.innerHeight;
+					if (e.key === ' ' && e.shiftKey) step = -step;
+					addPending(step);
+				});
+
+				// Touch (tablets): the finger drags the page directly.
+				let touchY = null;
+				window.addEventListener('touchstart', function (e) { touchY = e.touches[0].clientY; }, { passive: true });
+				window.addEventListener('touchmove', function (e) {
+					if (touchY === null || !userMoving()) return;
+					e.preventDefault();
+					const y = e.touches[0].clientY;
+					addPending(touchY - y);
+					touchY = y;
+				}, { passive: false });
+
+				function wheelTick(now) {
+					const dt = Math.min((now - wheelLastFrame) / 1000, 0.05);
+					wheelLastFrame = now;
+					if (!userMoving()) {
+						wheelPending = 0;
+					} else if (Math.abs(wheelPending) >= 1) {
+						const limit = maxSpeed() * dt;
+						const step = Math.max(-limit, Math.min(limit, wheelPending));
+						moveBy(step);
+						wheelPending -= step;
+					}
+					requestAnimationFrame(wheelTick);
+				}
+				requestAnimationFrame(wheelTick);
+
+				// Any real user input (not our own programmatic scroll) defers the auto-scroll
+				['wheel', 'touchmove', 'keydown'].forEach(function (evt) {
+					window.addEventListener(evt, function () { autoPauseUntil = performance.now() + RESUME_DELAY; }, { passive: true });
+				});
+
+		});
+	</script>
+
+	<script>
+		const lightbox = document.getElementById('lightbox');
+		const lightboxImg = document.getElementById('lightbox-img');
+
+		function openLightbox(url) {
+			lightboxImg.src = url;
+			lightbox.classList.add('open');
+			lightbox.setAttribute('aria-hidden', 'false');
+		}
+		function closeLightbox() {
+			lightbox.classList.remove('open');
+			lightbox.setAttribute('aria-hidden', 'true');
+			lightboxImg.src = '';
+		}
+
+		// One listener for every cell — current and future (survives infinite scroll)
+		document.addEventListener('click', (e) => {
+			if (document.body.classList.contains('menu-open')) return; // ignore in menu mode
+			if (lightbox.contains(e.target)) return;                   // overlay clicks close below
+			const cell = e.target.closest('.unit');
+			if (!cell) return;
+			const bg = getComputedStyle(cell).backgroundImage;
+			if (!bg || bg === 'none') return;                          // skip color-only cells
+			if (cell.dataset.full) { openLightbox(cell.dataset.full); return; }  // full size, not the cell-sized copy
+			const match = bg.match(/url\(["']?(.*?)["']?\)/);
+			if (match) openLightbox(match[1]);
+		});
+
+		lightbox.addEventListener('click', closeLightbox);
+		document.addEventListener('keydown', (e) => {
+			if (e.key === 'Escape') closeLightbox();
+		});
+	</script>
+
+		</body>
+</html>
