@@ -1,0 +1,1387 @@
+---
+// src/pages/transit.astro
+// Loads four data files from public/transit/:
+//   transit_flows.json, municipalities.geojson, tracts.geojson, rail_corridor.geojson
+---
+
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Commuter Rail_David Roush</title>
+
+  <style is:global>
+    /* ── Reset ─────────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Base ──────────────────────────────────────────────────────────── */
+    /* iPhone Safari enlarges some text on its own when the phone is sideways (text autosizing),
+       which breaks layouts sized in exact px; this turns that off. */
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    html, body {
+      height: 100%;
+      font-family: 'Courier New', Courier, monospace;
+      background: #f0ede6;
+      color: #1a1a1a;
+      overflow: hidden;
+    }
+
+    /* ── Layout ────────────────────────────────────────────────────────── */
+    #page { display: flex; height: 100vh; }
+
+    #panel {
+      width: 50%;
+      background: #f0ede6;
+      border-right: 1.5px solid #5a7fa8;
+      padding: 22px 24px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      flex-shrink: 0;
+    }
+
+    #map-container {
+      flex: 1;
+      position: relative;
+      background: #f0ede6;
+    }
+
+    /* ── Panel header ──────────────────────────────────────────────────── */
+    /* Desktop: the title is ONE line, so its size follows the window
+       width (the panel is half the window) and stops growing at 1.6rem. Phones keep two lines. */
+    .p-title br { display: none; }
+    .p-title {
+      font-size: min(1.6rem, 1.7vw);
+      white-space: nowrap;
+      font-family: 'Inter', sans-serif;
+      font-weight: bold;
+      letter-spacing: 0.1em;
+      color: #1a1a1a;
+      line-height: 1.4;
+    }
+
+    /* ── Sections ──────────────────────────────────────────────────────── */
+    .section { border-top: 1px dashed #5a7fa8; padding-top: 14px; }
+    .s-label {
+      font-size: 0.9rem;
+      letter-spacing: 0.14em;
+      font-family: 'Inter', sans-serif;
+      text-transform: uppercase;
+      color: #5a7fa8;
+      margin-bottom: 3px;
+    }
+    /* Homepage button: the same look as the home page lightbox's "Exit" (cream, raised edge,
+       uppercase Inter), in this page's blue. Sits in the top right corner, over the map. */
+        .home-btn {
+      position: absolute; top: 22px; right: 24px; z-index: 30;
+      background: #f0ede6; color: #5a7fa8;
+      padding: 7px 16px;
+      font-family: 'Inter', sans-serif; font-weight: 500; font-size: 0.95rem;
+      letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; white-space: nowrap;
+      border: 2px outset #d8d5cc; cursor: pointer;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+    .home-btn:hover { background: #5a7fa8; color: #f0ede6; }
+
+    /* ── Controls row ──────────────────────────────────────────────────── */
+    #ctrl-row    { display: flex; gap: 0; align-items: stretch; flex-wrap: wrap; width: 100%; }
+    #matrix-wrap { overflow-x: auto; flex-shrink: 0; padding-right: 12px; }
+    /* never narrower than the mode table itself: when the grid and the table don't both fit,
+       the table wraps under the grid (#ctrl-row wraps) instead of running past the panel */
+    #mode-list   { flex: 1; min-width: max-content; }
+
+    /* ── Map: geography fills & strokes ────────────────────────────────── */
+    .muni-fill   { fill: #f0ede6; }
+
+    .muni-stroke  { fill: none; stroke: #1a1a1a; stroke-width: 0.55; }
+
+    /* ── Map: geography labels ─────────────────────────────────────────── */
+    .muni-label {
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 7px;
+      fill: #1a1a1a;
+      fill-opacity: 0.5;
+      text-anchor: middle;
+      dominant-baseline: middle;
+      pointer-events: none;
+    }
+    /* ── Map: stations ─────────────────────────────────────────────────── */
+    .station-dot {
+      fill: #1a1a1a;
+      stroke: #f0ede6;
+      stroke-width: 1.5;
+      pointer-events: none;
+    }
+    .station-label {
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 13px;
+      font-weight: 900;
+      fill: #1a1a1a;
+      letter-spacing: 0.05em;
+      pointer-events: none;
+    }
+
+    /* ── Flows ─────────────────────────────────────────────────────────── */
+    .flow-el { fill: none; cursor: pointer; }
+    .flow-el:hover { filter: brightness(0.75); }
+
+    /* ── Tooltip ───────────────────────────────────────────────────────── */
+    #tooltip {
+      position: fixed;
+      background: #f0ede6;
+      border: 1px solid #5a7fa8;
+      padding: 9px 12px;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 0.63rem;
+      line-height: 1.65;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.1s;
+      max-width: 230px;
+      z-index: 300;
+      color: #1a1a1a;
+    }
+    #tooltip::before {
+      content: '';
+      position: absolute;
+      top: 10px; left: -6px;
+      width: 0; height: 0;
+      border-top: 5px solid transparent;
+      border-bottom: 5px solid transparent;
+      border-right: 5px solid #5a7fa8;
+    }
+    #tooltip .tt-h { font-weight: bold; letter-spacing: 0.03em; }
+    #tooltip .tt-s { color: rgba(26,26,26,0.45); font-size: 0.58rem; }
+    #tooltip .tt-r { display: flex; justify-content: space-between; gap: 14px; }
+    #tooltip .tt-v { color: #5a7fa8; }
+
+    /* ── Matrix ────────────────────────────────────────────────────────── */
+    .matrix-root {
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 0.92rem;
+      line-height: 1.75;
+      user-select: none;
+      white-space: nowrap;
+    }
+    .matrix-row { display: flex; }
+    .matrix-sep { display: flex; color: rgba(90,127,168,0.4); line-height: 1.0; }
+    .matrix-pipe { color: #5a7fa8; }
+    .matrix-hdr-cell {
+      display: inline-block;
+      text-align: center;
+      color: #1a1a1a;
+      transition: color .1s, font-weight .1s;
+    }
+    .matrix-row-lbl {
+      display: inline-block;
+      text-align: right;
+      color: #1a1a1a;
+      transition: color .1s, font-weight .1s;
+    }
+    .matrix-cell {
+      display: inline-block;
+      text-align: center;
+      transition: color .1s, font-weight .1s;
+    }
+
+    /* ── Mode list ─────────────────────────────────────────────────────── */
+    .mode-root {
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 0.92rem;
+      line-height: 1.75;
+      user-select: none;
+      white-space: nowrap;
+    }
+    /* One set of columns shared by every row (header, separators, modes), so the Riders and % columns
+       line up in all of them: | dot name | riders | % . The name column is at least as wide as the
+       longest name; each row takes the table's columns (subgrid) instead of sizing its own. */
+    .mode-root { display: grid; grid-template-columns: auto auto minmax(max-content, 1fr) auto 6ch auto 4ch; }
+    .mode-sep, .mode-grp-hdr, .mode-row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+    .mode-sep { color: rgba(90,127,168,0.4); line-height: 1.0; }
+    .mode-grp-hdr {
+      color: #1a1a1a;
+      letter-spacing: 0.12em;
+      align-items: baseline;
+    }
+    .mode-row  { align-items: center; cursor: pointer; }
+    .mode-pipe { color: #5a7fa8; margin-right: 0.3ch; flex-shrink: 0; letter-spacing: 0; }
+    .mode-dot  {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: inline-block;
+      margin-right: 0.5ch;
+      transition: opacity .1s;
+    }
+    .mode-lbl  { transition: color .1s, font-weight .1s; color: #1a1a1a; font-weight: bold; white-space: nowrap; }
+
+    /* ── Stats panel ───────────────────────────────────────────────────── */
+    .stats-row { display: flex; align-items: center; }
+    .stats-rid { display: inline-block; width: 6ch; text-align: right; color: #1a1a1a; }
+    .stats-pct { display: inline-block; width: 4ch; text-align: right; color: #5a7fa8; }
+
+    /* ── Selector note ─────────────────────────────────────────────────── */
+    #selector-note {
+      margin-top: 10px;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 0.72rem;
+      color: #1a1a1a;
+      line-height: 1.6;
+    }
+
+    /* ── Bottom split ──────────────────────────────────────────────────── */
+    .section-flow  { flex-shrink: 0; }
+    .section-about {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    #bottom-split {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      gap: 0;
+      overflow: hidden;
+    }
+    #desc-col {
+      flex: 1;
+      min-width: 0;
+      padding-right: 18px;
+      border-right: 1px dashed #5a7fa8;
+      overflow-y: auto;
+    }
+    #logic-col {
+      flex: 1;
+      min-width: 0;
+      padding-left: 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .about-body p {
+      font-size: 0.77rem;
+      color: #1a1a1a;
+      line-height: 1.65;
+      margin-bottom: 10px;
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* ── Step navigation ───────────────────────────────────────────────── */
+    /* The steps as one connected bar (the style of /permits' "How it was drawn" scale): seven boxes
+       side by side sharing their borders, the number inside each, the step's name under it. The
+       selected box fills with the page blue (number white) and its name turns bold. Columns are equal
+       unless a name needs more room. */
+    .step-btns {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(max-content, 1fr));
+      margin-bottom: 12px;
+    }
+    .step-btn {
+      display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+      background: none; border: 0; padding: 0; cursor: pointer;
+      font-family: 'Inter', sans-serif; font-size: 0.68rem; color: rgba(26,26,26,0.6);
+      text-align: center;
+    }
+    .step-btn i {   /* the box */
+      display: flex; align-items: center; justify-content: center; height: 1.6rem;
+      border: 1.5px solid #5a7fa8; background: #f0ede6; position: relative;
+      font-style: normal; font-family: 'Courier New', Courier, monospace; font-size: 0.72rem;
+      color: #5a7fa8; letter-spacing: 0.04em;
+    }
+    .step-btn + .step-btn i { margin-left: -1.5px; }   /* neighbors share one border line */
+    .step-btn:hover i { background: rgba(90,127,168,0.15); }
+    .step-btn.active i { background: #5a7fa8; color: #fff; font-weight: bold; z-index: 1; }
+    .step-btn.active { color: #1a1a1a; font-weight: 700; }
+    .step-btn span { padding: 0 3px; white-space: nowrap; }
+    .step-content { overflow-y: auto; }
+
+    /* Thin scrollbars (as on /permits): 3px, the page blue, no track. Only the -webkit- form is used:
+       Chrome ignores it if the standard scrollbar-width / scrollbar-color are also set. */
+    ::-webkit-scrollbar { width: 3px; height: 3px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(90,127,168,0.55); border-radius: 2px; }
+    .step-desc {
+      font-size: 0.77rem;
+      color: #1a1a1a;
+      line-height: 1.65;
+      margin-bottom: 10px;
+      font-family: 'Inter', sans-serif;
+    }
+    .step-logic {
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 0.70rem;
+      font-weight: bold;
+      color: #1a1a1a;
+      line-height: 1.65;
+      white-space: pre-wrap;
+    }
+
+    /* ── PHONES, EITHER WAY UP (upright, or sideways: short and wide; the same two conditions as /permits) ──
+       The panel scrolls as one column instead of clipping, and Overview / Model logic stack (one above
+       the other) instead of sitting side by side, so nothing inside scrolls on its own. */
+    @media (max-width: 600px), (max-width: 1150px) and (max-height: 500px) and (orientation: landscape) {
+      #page { height: 100dvh; }
+      #panel { overflow-y: auto; padding: 16px 18px; gap: 16px; }
+      .p-title { font-size: 1.15rem; white-space: normal; }
+      .p-title br { display: inline; }
+      .section-about { flex: none; overflow: visible; }
+      #bottom-split { display: block; overflow: visible; }
+      #desc-col, #logic-col { overflow: visible; padding: 0; border: 0; }
+      #logic-col { margin-top: 14px; padding-top: 14px; border-top: 1px dashed #5a7fa8; }
+      .step-content { overflow: visible; }
+      /* smaller map labels (desktop: stations 13px, towns 7px); the map's framing measures the station
+         labels with this same class, so it fits around the smaller size automatically */
+      .station-label { font-size: 10px; }
+      .muni-label { font-size: 5px; }
+    }
+
+    /* ── PHONES, SIDEWAYS: the rider grid and the mode table side by side ──
+       The panel takes 55% of the width. Both tables are sized in characters (ch), so their font sets
+       their width: together they are about 74 characters wide (44.4em of Courier, at 0.6em a
+       character), plus ~20px of gaps; the font is chosen so that fills the panel's inside width
+       (55vw less 36px of padding), never larger than desktop's 0.92rem. About 9px on an 844px phone. */
+    @media (max-width: 1150px) and (max-height: 500px) and (orientation: landscape) {
+      #panel { width: 55%; }
+      .matrix-root, .mode-root { font-size: min(0.92rem, calc((55vw - 56px) / 44.4)); }
+      #matrix-wrap { padding-right: 8px; }
+    }
+
+    /* ── PHONES, UPRIGHT: this page needs the phone sideways ──
+       A note covers the page asking to turn the phone; turning it shows the page. */
+    #rotate-note { display: none; }
+    @media (max-width: 600px) and (orientation: portrait) {
+      #rotate-note {
+        display: flex; position: fixed; inset: 0; z-index: 1000; background: #f0ede6;
+        flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+        padding: 0 40px; text-align: center;
+      }
+      #rotate-note .phone {   /* a phone outline, lying on its side */
+        width: 64px; height: 36px; border: 2px solid #5a7fa8; border-radius: 6px; position: relative;
+      }
+      #rotate-note .phone::after {   /* its button */
+        content: ''; position: absolute; right: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px;
+        border-radius: 50%; background: #5a7fa8;
+      }
+      #rotate-note .title { font-family: 'Inter', sans-serif; font-weight: bold; letter-spacing: 0.1em; font-size: 1rem; color: #1a1a1a; }
+      #rotate-note .sub { font-family: 'Courier New', Courier, monospace; font-size: 0.8rem; color: #5a7fa8; line-height: 1.6; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- shown only on an upright phone (see #rotate-note in the styles) -->
+<div id="rotate-note">
+  <div class="phone"></div>
+  <div class="title">Ann Arbor – Detroit – Pontiac Commuter Rail</div>
+  <div class="sub">Please turn your phone sideways to view this page.</div>
+</div>
+
+<div id="page">
+
+  <!-- ── Left panel ─────────────────────────────────────────────────── -->
+  <div id="panel">
+
+    <div>
+      <div class="p-title">Ann Arbor – Detroit – Pontiac<br> Commuter Rail</div>
+    </div>
+
+    <div class="section section-flow">
+      <div class="s-label">Flow Selection</div>
+      <div id="ctrl-row">
+        <div id="matrix-wrap"></div>
+        <div id="mode-list"></div>
+      </div>
+      <div id="selector-note">Select a catchment pair, denoted by the modeled number of riders in the grid, and select or deselect modes to alter the map. The numeric totals and percent for each mode from the selection are given as well.</div>
+    </div>
+
+    <div class="section section-about">
+      <div id="bottom-split">
+        <div id="desc-col">
+          <div class="s-label" style="margin-bottom:10px;">Overview</div>
+          <div class="about-body">
+            <p>This page is modeling and visualization of the ridership for an Ann Arbor – Dearborn – Detroit – Royal Oak – Troy – Pontiac S-bahn style service on existing trackage.</p>
+            <p>The model is based on the 2021 federal LODES dataset, which contains commuter counts between all census block groups. The model has 7 modes, for which a utility score is calculated based on parameters, and softmax occurs to assign a proportion of commuters from each tract equal to the proportion the model designates.</p>
+            <p>The menu above allows comparing the travel flow from a given station to another with a catchment area defined by an outer plausible drive time to the station as the radii. Note that while non-rail modes are present, they are only visualized when within a station catchment-area. Approximately 48% of commutes in the metropolitan area are present between two catchment areas, while 52%, which are not between two, are not visualized no matter the selection.</p>
+            <p>The map shows municipality-to-municipality as-the-crow-flies travel flows, while census tracts are shaded by proportion of travel type from a given tract out of the selected station pairs and travel modes.</p>
+          </div>
+        </div>
+        <div id="logic-col">
+          <div class="s-label" style="margin-bottom:10px;">Model Logic</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── Right map ──────────────────────────────────────────────────── -->
+  <div id="map-container">
+    <!-- the way back to the homepage: top right corner of the window, as on the other pages -->
+    <a class="home-btn" href="/">Homepage</a>
+  </div>
+
+</div>
+
+<div id="tooltip"></div>
+
+<script is:inline src="https://d3js.org/d3.v7.min.js"></script>
+
+<script is:inline>
+(async () => {
+
+  // ── Constants ────────────────────────────────────────────────────────
+  const CORRIDOR = [
+    'Ann Arbor', 'Dearborn', 'Detroit (New Ctr)', 'Royal Oak', 'Troy', 'Pontiac',
+  ];
+  const LINKS = CORRIDOR.slice(0, -1).map((h, i) => [h, CORRIDOR[i + 1]]);
+  const STN_ABBR = {
+    'Ann Arbor': 'AA', 'Dearborn': 'DB', 'Detroit (New Ctr)': 'DET',
+    'Royal Oak': 'RO', 'Troy':    'TR',  'Pontiac':           'PT',
+  };
+  const MODES = ['rail_walk', 'rail_bike', 'rail_drive', 'drive', 'walk', 'bike', 'local'];
+  const MODE_LABELS = {
+    rail_walk:  'Rail · Walk Access',
+    rail_bike:  'Rail · Bike Access',
+    rail_drive: 'Rail · Drive Access',
+    drive:      'Drive',
+    walk:       'Walk',
+    bike:       'Bike',
+    local:      'Local Transit',
+  };
+  const MODE_COLORS = {
+    rail_walk:  '#60a5fa',
+    rail_bike:  '#2563eb',
+    rail_drive: '#1d4ed8',
+    rail_seg:   '#1e3a8a',
+    drive:      '#e24b4a',
+    walk:       '#16a34a',
+    bike:       '#0891b2',
+    local:      '#b45309',
+  };
+  const MODE_KEYS = {
+    rail_walk:  'rail_walk_riders',
+    rail_bike:  'rail_bike_riders',
+    rail_drive: 'rail_drive_riders',
+    drive:      'drive_riders',
+    walk:       'walk_riders',
+    bike:       'bike_riders',
+    local:      'local_riders',
+  };
+  const OPACITY    = 0.60;
+  const MAX_SEG_W  = 14;
+  const MAX_LINE_W = 6;
+
+  // Pre-parsed RGB triples for choropleth color blending
+  const MODE_RGB = {};
+  MODES.forEach(m => {
+    const hex = MODE_COLORS[m];
+    MODE_RGB[m] = [parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16)];
+  });
+
+  // ── State ─────────────────────────────────────────────────────────────
+  // The page opens with one pair already selected, so the mode table and the map show numbers
+  // at once (and the highlighted cell shows the grid is clickable). Clicking it turns it off.
+  const DEFAULT_PAIR  = 'Ann Arbor|Detroit (New Ctr)';
+  const selectedPairs = new Set([DEFAULT_PAIR]);
+  const activeModes   = new Set(MODES);
+  let visMode      = 'both';                                    // 'both'|'flows'|'tracts'
+  let scaleFactors = Object.fromEntries(MODES.map(m => [m, 1])); // updated in redraw()
+  let selStations  = new Set();                                 // updated in redraw()
+
+  // ── Load ──────────────────────────────────────────────────────────────
+  const [flowData, muniGeo, tractGeo, railGeo] = await Promise.all([
+    fetch('/transit/transit_flows.json').then(r => r.json()),
+    fetch('/transit/municipalities.geojson').then(r => r.json()).catch(e => { console.warn('municipalities.geojson failed:', e); return null; }),
+    fetch('/transit/tracts.geojson').then(r => r.json()).catch(e => { console.warn('tracts.geojson failed:', e); return null; }),
+    fetch('/transit/rail_corridor.geojson').then(r => r.json()).catch(() => null),
+  ]);
+
+  const tractZones = flowData.tract_zones || {};
+
+  const flows    = flowData.flows.filter(d => d.h_station !== d.w_station);
+  const stations = flowData.stations;
+  const stnCoord = Object.fromEntries(stations.map(s => [s.name, [s.lon, s.lat]]));
+
+  const maxFlowRiders = d3.max(
+    MODES.flatMap(m => flows.map(f => f[MODE_KEYS[m]] || 0))
+  ) || 1;
+
+  // Station-pair totals — used by the matrix display
+  const pairTotals = {};
+  flows.forEach(f => {
+    const k = `${f.h_station}|${f.w_station}`;
+    pairTotals[k] = (pairTotals[k] || 0) + f.rail_riders;
+  });
+
+  // Precompute max link load across all flows for consistent segment scale
+  const _allLinkLoad = {};
+  LINKS.forEach(([h, w]) => { _allLinkLoad[`${h}|${w}`] = 0; });
+  flows.forEach(f => {
+    const hi = CORRIDOR.indexOf(f.h_station);
+    const wi = CORRIDOR.indexOf(f.w_station);
+    if (hi === -1 || wi === -1) return;
+    const lo = Math.min(hi, wi), hi2 = Math.max(hi, wi);
+    for (let i = lo; i < hi2; i++) {
+      _allLinkLoad[`${CORRIDOR[i]}|${CORRIDOR[i + 1]}`] += f.rail_riders;
+    }
+  });
+  const maxSegRiders = d3.max(Object.values(_allLinkLoad)) || 1;
+
+  function wScale(riders, maxR, isSeg) {
+    const maxW = isSeg ? MAX_SEG_W : MAX_LINE_W;
+    return 0.2 + (maxW - 0.2) * Math.sqrt((riders || 0) / maxR);
+  }
+
+  // ── SVG + projection ──────────────────────────────────────────────────
+  const mapEl = document.getElementById('map-container');
+  let W = 0, H = 0;   // the map's size in px; set by fitProjection()
+
+  const svg = d3.select('#map-container')
+    .append('svg')
+    .style('width', '100%').style('height', '100%');
+
+  // Fit projection to the 6 corridor stations — stable, well-conditioned.
+  // Municipalities are drawn on top and clip naturally to the SVG viewBox.
+  const stationFC = {
+    type: 'FeatureCollection',
+    features: stations.map(s => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+    })),
+  };
+  // The box around the six stations AND their labels, made as large as fits with a BUFFER (10%) of the
+  // map's width / height kept clear on each side, and centered.
+  //  1. Each label's box around its dot, in px: measured from a test label drawn like the real ones
+  //     (class station-label, 7px right of the dot, baseline 4px below it); the dot itself is r 5.2.
+  //  2. Fit the dots alone into the buffered area (fitExtent: the side that runs out of room first
+  //     touches the buffer, the other is centered).
+  //  3. Labels don't scale with the map, so measure how far past the dots they reach on each side
+  //     (left, top, right, bottom) and fit the dots again into the area less those amounts. Dots plus
+  //     labels then fill the buffered area exactly, centered. Done twice in case the outermost label
+  //     changes after the first refit.
+  const BUFFER = 0.10, DOT_R = 5.2;
+  const proj = d3.geoAlbers().rotate([83.25, 0, 0]);
+  // Runs on load and whenever the map's area changes size (a phone turned, a window resized).
+  function fitProjection() {
+    W = mapEl.clientWidth || 700;
+    H = mapEl.clientHeight || window.innerHeight;
+    svg.attr('viewBox', `0 0 ${W} ${H}`);
+    const reach = stations.map((s) => {   // label + dot box, relative to the station point (label size can change with the screen)
+      const t = svg.append('text').attr('class', 'station-label').attr('x', 7).attr('y', 4).text(s.name);
+      const b = t.node().getBBox(); t.remove();
+      return { l: Math.min(-DOT_R, b.x), t: Math.min(-DOT_R, b.y), r: Math.max(DOT_R, b.x + b.width), b: Math.max(DOT_R, b.y + b.height) };
+    });
+    const area = { x0: W * BUFFER, y0: H * BUFFER, x1: W * (1 - BUFFER), y1: H * (1 - BUFFER) };
+    proj.fitExtent([[area.x0, area.y0], [area.x1, area.y1]], stationFC);
+    for (let pass = 0; pass < 2; pass++) {
+      const pts = stations.map((s) => proj([s.lon, s.lat]));
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      const over = {   // how far the labels / dots reach past the outermost station points
+        l: Math.min(...xs) - Math.min(...pts.map((p, i) => p[0] + reach[i].l)),
+        t: Math.min(...ys) - Math.min(...pts.map((p, i) => p[1] + reach[i].t)),
+        r: Math.max(...pts.map((p, i) => p[0] + reach[i].r)) - Math.max(...xs),
+        b: Math.max(...pts.map((p, i) => p[1] + reach[i].b)) - Math.max(...ys),
+      };
+      const inner = [[area.x0 + over.l, area.y0 + over.t], [area.x1 - over.r, area.y1 - over.b]];
+      if (inner[1][0] - inner[0][0] < 20 || inner[1][1] - inner[0][1] < 20) break;   // a map too small for the labels: keep the dots-only fit
+      proj.fitExtent(inner, stationFC);
+    }
+  }
+  fitProjection();
+  const geoPath = d3.geoPath().projection(proj);
+
+  // ── Geography layers (order matters for z-index) ─────────────────────
+  // fillG → choroG → strokeG → railG → labelG → flowG → stnG
+  const fillG   = svg.append('g');
+  const choroG  = svg.append('g');  // choropleth — updated in redraw()
+  const strokeG = svg.append('g');
+  const railG   = svg.append('g');  // rail corridor — below labels, above fills
+
+  if (muniGeo) {
+    fillG.selectAll('.muni-fill').data(muniGeo.features).join('path')
+      .attr('class', 'muni-fill').attr('d', geoPath);
+  }
+  if (muniGeo) {
+    strokeG.selectAll('.muni-stroke').data(muniGeo.features).join('path')
+      .attr('class', 'muni-stroke').attr('d', geoPath);
+  }
+
+  // ── Tract choropleth paths — geometry initialized once, fills updated in redraw()
+  if (tractGeo) {
+    choroG.attr('shape-rendering', 'optimizeSpeed');
+    choroG.selectAll('.choro')
+      .data(tractGeo.features)
+      .join('path').attr('class', 'choro').attr('d', geoPath)
+      .attr('fill', 'none').attr('fill-opacity', 0)
+      .attr('stroke', '#1a1a1a').attr('stroke-width', 0.275).attr('stroke-opacity', 0.175)
+      .on('mousemove', (ev, feat) => {
+        const d = tractZones[feat.properties.GEOID];
+        if (!d || !selStations.has(d.h_station)) return hideTip();
+        const rows = MODES
+          .filter(m => activeModes.has(m) && (d[m] || 0) * (scaleFactors[m] || 0) >= 0.5)
+          .map(m => [MODE_LABELS[m], fmt((d[m] || 0) * (scaleFactors[m] || 0))]);
+        if (!rows.length) return hideTip();
+        showTip(ev, tipHtml(feat.properties.NAMELSAD, 'Tract riders · selected pair', rows));
+      })
+      .on('mouseleave', () => hideTip());
+  }
+
+  // ── Rail corridor ─────────────────────────────────────────────────────
+  // Three overlapping strokes produce the two-rail cross-section symbol.
+  // role=main (within corridor) at full opacity; role=extended (tail ends) faded.
+  {
+    const T    = 7.2;
+    const d    = 1.5;
+    const BED  = '#242424';
+    const RAIL = '#f0ede6';
+    const STROKES = [
+      { w: T,         c: BED  },
+      { w: T / 3 + d, c: RAIL },
+      { w: T / 3 - d, c: BED  },
+    ];
+
+    const allFeatures = railGeo ? railGeo.features : [{
+      type: 'Feature',
+      properties: { role: 'main' },
+      geometry: { type: 'LineString', coordinates: stations.map(s => [s.lon, s.lat]) },
+    }];
+
+    [
+      { feats: allFeatures.filter(f => f.properties?.role === 'extended'), opacity: 0.28 },
+      { feats: allFeatures.filter(f => f.properties?.role !== 'extended'), opacity: 1.0  },
+    ].forEach(({ feats, opacity }) => {
+      if (!feats.length) return;
+      const g = railG.append('g').attr('opacity', opacity);
+      STROKES.forEach(({ w, c }) => {
+        g.selectAll(null).data(feats).join('path')
+          .attr('d', geoPath)
+          .attr('fill', 'none')
+          .attr('stroke', c)
+          .attr('stroke-width', w)
+          .attr('stroke-linecap', 'round')
+          .attr('stroke-linejoin', 'round');
+      });
+    });
+  }
+
+  // ── Geography labels ──────────────────────────────────────────────────
+  // d3.geoCentroid() returns the antipodal point for SEMCOG's clockwise rings.
+  // Ring-average centroid is winding-order independent.
+  function ringCentroid(feat) {
+    const geom = feat.geometry;
+    const ring = geom.type === 'Polygon'      ? geom.coordinates[0]
+               : geom.type === 'MultiPolygon' ? geom.coordinates[0][0]
+               : null;
+    if (!ring || !ring.length) return null;
+    let lon = 0, lat = 0;
+    for (const c of ring) { lon += c[0]; lat += c[1]; }
+    return [lon / ring.length, lat / ring.length];
+  }
+
+  const labelG = svg.append('g');
+
+  if (muniGeo) {
+    muniGeo.features.forEach(feat => {
+      const gc = ringCentroid(feat);
+      if (!gc) return;
+      const p = proj(gc);
+      if (!p) return;
+      const [cx, cy] = p;
+      if (!isFinite(cx) || !isFinite(cy)) return;
+      labelG.append('text').attr('class', 'muni-label').datum(gc)   // datum: its map point, for refitMap()
+        .attr('x', cx).attr('y', cy).text(feat.properties.name);
+    });
+  }
+
+  // ── Flow group (layers: non-rail → egress → seg → access) ────────────
+  const flowG    = svg.append('g');
+  const nonRailG = flowG.append('g');
+  const egressG  = flowG.append('g');
+  const segG     = flowG.append('g');
+  const accessG  = flowG.append('g');
+
+  // ── Stations ──────────────────────────────────────────────────────────
+  const stnG = svg.append('g');
+  stnG.selectAll('circle').data(stations).join('circle')
+    .attr('class', 'station-dot')
+    .attr('cx', d => proj([d.lon, d.lat])?.[0])
+    .attr('cy', d => proj([d.lon, d.lat])?.[1])
+    .attr('r', 5.2);
+  stnG.selectAll('text').data(stations).join('text')
+    .attr('class', 'station-label')
+    .attr('x', d => (proj([d.lon, d.lat])?.[0] ?? 0) + 7)
+    .attr('y', d => (proj([d.lon, d.lat])?.[1] ?? 0) + 4)
+    .text(d => d.name);
+
+  // ── Path helpers ──────────────────────────────────────────────────────
+  function svgPt(lonlat) {
+    const p = proj(lonlat);
+    return p ? `${p[0].toFixed(1)},${p[1].toFixed(1)}` : null;
+  }
+
+  // ── Tooltip ───────────────────────────────────────────────────────────
+  const tip = d3.select('#tooltip');
+  const fmt = n => (+n || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+
+  function showTip(ev, html) {
+    tip.style('opacity', 1)
+       .style('left', `${ev.clientX + 14}px`)
+       .style('top',  `${ev.clientY - 10}px`)
+       .html(html);
+  }
+  const hideTip = () => tip.style('opacity', 0);
+
+  function tipHtml(head, sub, rows) {
+    const rowsHtml = rows.map(([l, v]) =>
+      `<div class="tt-r"><span>${l}</span><span class="tt-v">${v}</span></div>`
+    ).join('');
+    return `<div class="tt-h">${head}</div><div class="tt-s">${sub}</div>${rowsHtml}`;
+  }
+
+  // ── Redraw ────────────────────────────────────────────────────────────
+  function redraw() {
+    const activeFlows = selectedPairs.size === 0 ? [] :
+      flows.filter(f => selectedPairs.has(`${f.h_station}|${f.w_station}`));
+
+    const railModes    = ['rail_walk', 'rail_bike', 'rail_drive'].filter(m => activeModes.has(m));
+    const nonRailModes = ['drive', 'walk', 'bike', 'local'].filter(m => activeModes.has(m));
+    const hasRail      = railModes.length > 0 && activeFlows.length > 0;
+
+    // Hoist selStations so the tract tooltip closure can read it
+    selStations = new Set(activeFlows.map(f => f.h_station));
+
+    // Scale factors: what fraction of each station's total per-mode riders belongs
+    // to the selected catchment pairs.  tract_zones stores cumulative totals across
+    // all destinations, so we scale them down to the selected pair before display.
+    MODES.forEach(m => {
+      const pairTotal    = activeFlows.reduce((s, f) => s + (f[MODE_KEYS[m]] || 0), 0);
+      const stationTotal = flows.filter(f => selStations.has(f.h_station))
+                                .reduce((s, f) => s + (f[MODE_KEYS[m]] || 0), 0);
+      scaleFactors[m] = stationTotal > 0 ? pairTotal / stationTotal : 0;
+    });
+
+    // Layer visibility driven by visMode toggle
+    choroG.style('display', visMode === 'flows'  ? 'none' : null);
+    const showFlows = visMode !== 'tracts';
+    nonRailG.style('display', showFlows ? null : 'none');
+    egressG.style('display',  showFlows ? null : 'none');
+    segG.style('display',     showFlows ? null : 'none');
+    accessG.style('display',  showFlows ? null : 'none');
+
+    // ── Choropleth: update tract fill colors by mode-share-blended color ─
+    if (tractGeo) {
+      if (selStations.size === 0) {
+        choroG.selectAll('.choro').attr('fill', 'none').attr('fill-opacity', 0);
+      } else {
+        let maxTractTotal = 0;
+        tractGeo.features.forEach(feat => {
+          const d = tractZones[feat.properties.GEOID];
+          if (!d || !selStations.has(d.h_station)) return;
+          const t = MODES.reduce((s, m) => s + (activeModes.has(m) ? (d[m] || 0) * (scaleFactors[m] || 0) : 0), 0);
+          if (t > maxTractTotal) maxTractTotal = t;
+        });
+        if (maxTractTotal === 0) maxTractTotal = 1;
+
+        choroG.selectAll('.choro')
+          .attr('fill', feat => {
+            const d = tractZones[feat.properties.GEOID];
+            if (!d || !selStations.has(d.h_station)) return 'none';
+            let r = 0, g = 0, b = 0, total = 0;
+            MODES.forEach(m => {
+              if (!activeModes.has(m)) return;
+              const v = (d[m] || 0) * (scaleFactors[m] || 0);
+              if (v <= 0) return;
+              const [cr, cg, cb] = MODE_RGB[m];
+              r += cr * v; g += cg * v; b += cb * v; total += v;
+            });
+            return total > 0
+              ? `rgb(${Math.round(r/total)},${Math.round(g/total)},${Math.round(b/total)})`
+              : 'none';
+          })
+          .attr('fill-opacity', feat => {
+            const d = tractZones[feat.properties.GEOID];
+            if (!d || !selStations.has(d.h_station)) return 0;
+            const total = MODES.reduce((s, m) => s + (activeModes.has(m) ? (d[m] || 0) * (scaleFactors[m] || 0) : 0), 0);
+            return total >= 0.5 ? 0.55 * Math.sqrt(total / maxTractTotal) : 0;
+          });
+      }
+    }
+
+    // 1 · Non-rail: straight home → work
+    const nrData = nonRailModes.flatMap(mode =>
+      activeFlows.filter(f => (f[MODE_KEYS[mode]] || 0) > 0).map(f => ({ f, mode }))
+    );
+    nonRailG.selectAll('.nr')
+      .data(nrData, d => `${d.f.h_zone}|${d.f.w_zone}|${d.mode}`)
+      .join('line').attr('class', 'nr flow-el')
+      .attr('x1', d => proj([d.f.h_lon, d.f.h_lat])?.[0])
+      .attr('y1', d => proj([d.f.h_lon, d.f.h_lat])?.[1])
+      .attr('x2', d => proj([d.f.w_lon, d.f.w_lat])?.[0])
+      .attr('y2', d => proj([d.f.w_lon, d.f.w_lat])?.[1])
+      .attr('stroke', d => MODE_COLORS[d.mode])
+      .attr('stroke-opacity', OPACITY)
+      .attr('stroke-width', d => wScale(d.f[MODE_KEYS[d.mode]], maxFlowRiders, false));
+
+    // 2 · Rail egress: w_station → work centroid
+    if (hasRail) {
+      egressG.selectAll('.egr')
+        .data(activeFlows, d => `${d.h_zone}|${d.w_zone}`)
+        .join('line').attr('class', 'egr flow-el')
+        .attr('x1', d => proj(stnCoord[d.w_station])?.[0])
+        .attr('y1', d => proj(stnCoord[d.w_station])?.[1])
+        .attr('x2', d => proj([d.w_lon, d.w_lat])?.[0])
+        .attr('y2', d => proj([d.w_lon, d.w_lat])?.[1])
+        .attr('stroke', MODE_COLORS.rail_walk)
+        .attr('stroke-opacity', OPACITY)
+        .attr('stroke-width', d => wScale(d.rail_riders, maxFlowRiders, false));
+    } else {
+      egressG.selectAll('.egr').remove();
+    }
+
+    // 3 · Rail corridor segments — one line per physical link, loaded by all traversing flows
+    if (hasRail) {
+      const linkLoad = {};
+      LINKS.forEach(([h, w]) => { linkLoad[`${h}|${w}`] = 0; });
+      activeFlows.forEach(f => {
+        const hi = CORRIDOR.indexOf(f.h_station);
+        const wi = CORRIDOR.indexOf(f.w_station);
+        if (hi === -1 || wi === -1) return;
+        const lo = Math.min(hi, wi), hi2 = Math.max(hi, wi);
+        for (let i = lo; i < hi2; i++) {
+          railModes.forEach(m => { linkLoad[`${CORRIDOR[i]}|${CORRIDOR[i + 1]}`] += f[MODE_KEYS[m]] || 0; });
+        }
+      });
+      segG.selectAll('.seg')
+        .data(LINKS, d => `${d[0]}|${d[1]}`)
+        .join('path').attr('class', 'seg flow-el')
+        .attr('d', d => {
+          const p1 = svgPt(stnCoord[d[0]]);
+          const p2 = svgPt(stnCoord[d[1]]);
+          return (p1 && p2) ? `M${p1} L${p2}` : null;
+        })
+        .attr('stroke', MODE_COLORS.rail_seg)
+        .attr('stroke-opacity', OPACITY)
+        .attr('stroke-width', d => wScale(linkLoad[`${d[0]}|${d[1]}`], maxSegRiders, true));
+    } else {
+      segG.selectAll('.seg').remove();
+    }
+
+    // 4 · Rail access: home centroid → h_station
+    if (hasRail) {
+      const accData = railModes.flatMap(mode =>
+        activeFlows.filter(f => (f[MODE_KEYS[mode]] || 0) > 0).map(f => ({ f, mode }))
+      );
+      accessG.selectAll('.acc')
+        .data(accData, d => `${d.f.h_zone}|${d.f.w_zone}|${d.mode}`)
+        .join('line').attr('class', 'acc flow-el')
+        .attr('x1', d => proj([d.f.h_lon, d.f.h_lat])?.[0])
+        .attr('y1', d => proj([d.f.h_lon, d.f.h_lat])?.[1])
+        .attr('x2', d => proj(stnCoord[d.f.h_station])?.[0])
+        .attr('y2', d => proj(stnCoord[d.f.h_station])?.[1])
+        .attr('stroke', d => MODE_COLORS[d.mode])
+        .attr('stroke-opacity', OPACITY)
+        .attr('stroke-width', d => wScale(d.f[MODE_KEYS[d.mode]], maxFlowRiders, false));
+    } else {
+      accessG.selectAll('.acc').remove();
+    }
+
+    updateStats(activeFlows);
+  }
+
+  // ── Build matrix (ASCII grid) ─────────────────────────────────────────
+  (function buildMatrix() {
+    const CELL = 4;
+    const LBL  = 4;
+    const colHdrs = {};
+    const rowHdrs = {};
+
+    const wrap = document.getElementById('matrix-wrap');
+    const div  = document.createElement('div');
+    div.className = 'matrix-root';
+
+    function makeSep() {
+      const d = document.createElement('div');
+      d.className = 'matrix-sep';
+      const lblSeg = document.createElement('span');
+      lblSeg.style.width = LBL + 'ch';
+      lblSeg.textContent = '_'.repeat(LBL);
+      d.appendChild(lblSeg);
+      CORRIDOR.forEach(() => {
+        const pipe = document.createElement('span');
+        pipe.className = 'matrix-pipe';
+        pipe.textContent = '|';
+        d.appendChild(pipe);
+        const cell = document.createElement('span');
+        cell.style.width = CELL + 'ch';
+        cell.textContent = '_'.repeat(CELL);
+        d.appendChild(cell);
+      });
+      return d;
+    }
+
+    // Column header row
+    const hdr = document.createElement('div');
+    hdr.className = 'matrix-row';
+    const corner = document.createElement('span');
+    corner.style.width = LBL + 'ch';
+    hdr.appendChild(corner);
+    CORRIDOR.forEach((stn, ci) => {
+      const pipe = document.createElement('span');
+      pipe.className = 'matrix-pipe';
+      pipe.textContent = '|';
+      hdr.appendChild(pipe);
+      const th = document.createElement('span');
+      th.className = 'matrix-hdr-cell';
+      th.style.width = CELL + 'ch';
+      th.textContent = STN_ABBR[stn];
+      colHdrs[ci] = th;
+      hdr.appendChild(th);
+    });
+    div.appendChild(hdr);
+    div.appendChild(makeSep());
+
+    // Data rows
+    CORRIDOR.forEach((origin, ri) => {
+      const row = document.createElement('div');
+      row.className = 'matrix-row';
+
+      const rh = document.createElement('span');
+      rh.className = 'matrix-row-lbl';
+      rh.style.width = LBL + 'ch';
+      rh.textContent = STN_ABBR[origin];
+      rowHdrs[ri] = rh;
+      row.appendChild(rh);
+
+      CORRIDOR.forEach((dest, ci) => {
+        const key = `${origin}|${dest}`;
+
+        const pipe = document.createElement('span');
+        pipe.className = 'matrix-pipe';
+        pipe.textContent = '|';
+        row.appendChild(pipe);
+
+        const cell = document.createElement('span');
+        cell.className = 'matrix-cell';
+        cell.style.width = CELL + 'ch';
+
+        if (origin === dest) {
+          cell.textContent = ' · ';
+          cell.style.color = 'rgba(90,127,168,0.2)';
+        } else {
+          const riders = pairTotals[key];
+          if (riders) {
+            cell.textContent = riders >= 1000
+              ? `${(riders/1000).toFixed(1)}k`
+              : Math.round(riders).toString();
+            cell.style.color  = 'rgba(26,26,26,0.5)';
+            cell.style.cursor = 'pointer';
+
+            function refreshCell() {
+              const sel = selectedPairs.has(key);
+              cell.style.color      = sel ? '#5a7fa8' : 'rgba(26,26,26,0.5)';
+              cell.style.fontWeight = sel ? 'bold'    : '';
+            }
+            function onEnter() {
+              cell.style.color = '#5a7fa8';
+              rowHdrs[ri].style.color = '#5a7fa8'; rowHdrs[ri].style.fontWeight = 'bold';
+              colHdrs[ci].style.color = '#5a7fa8'; colHdrs[ci].style.fontWeight = 'bold';
+            }
+            function onLeave() {
+              refreshCell();
+              rowHdrs[ri].style.color = '#1a1a1a'; rowHdrs[ri].style.fontWeight = '';
+              colHdrs[ci].style.color = '#1a1a1a'; colHdrs[ci].style.fontWeight = '';
+            }
+            refreshCell();   // shows the default pair as selected on load
+            cell.addEventListener('mouseenter', onEnter);
+            cell.addEventListener('mouseleave', onLeave);
+            cell.addEventListener('click', () => {
+              selectedPairs.has(key) ? selectedPairs.delete(key) : selectedPairs.add(key);
+              refreshCell();
+              redraw();
+            });
+          } else {
+            cell.textContent = '    ';
+            cell.style.color = 'rgba(90,127,168,0.1)';
+          }
+        }
+
+        row.appendChild(cell);
+      });
+
+      div.appendChild(row);
+      div.appendChild(makeSep());
+    });
+
+    wrap.appendChild(div);
+  })();
+
+  // ── Build combined mode toggles + stats panel ────────────────────────
+  const statsRefs = {};
+
+  (function buildModes() {
+    const list = document.getElementById('mode-list');
+    const div  = document.createElement('div');
+    div.className = 'mode-root';
+
+    // Separator: leading pipe, underscore fill (min-width:0 lets flex shrink it), stats cols
+    function makeSep() {
+      const d = document.createElement('div');
+      d.className = 'mode-sep';
+      const p1   = document.createElement('span'); p1.textContent = '|';
+      const fill = document.createElement('span');
+      // under the dot + name; width 0 so its 400 underscores don't widen the columns, min-width 100% to fill them
+      fill.style.cssText = 'grid-column: span 2; width:0; min-width:100%; overflow:hidden; white-space:nowrap;';
+      fill.textContent = '_'.repeat(400);
+      const p2 = document.createElement('span'); p2.textContent = '|'; p2.style.marginRight = '0.3ch';
+      const r  = document.createElement('span'); r.style.cssText = 'display:inline-block;width:6ch'; r.textContent = '______';
+      const p3 = document.createElement('span'); p3.textContent = '|'; p3.style.marginRight = '0.3ch';
+      const p  = document.createElement('span'); p.style.cssText = 'display:inline-block;width:4ch'; p.textContent = '____';
+      d.append(p1, fill, p2, r, p3, p);
+      return d;
+    }
+
+    // Header row: same column structure as data rows so pipes align
+    const hdr = document.createElement('div');
+    hdr.className = 'mode-grp-hdr';
+    // placed by column: Mode over the pipe + dot + name, Riders over the riders column, then | and %
+    const hdrL  = document.createElement('span'); hdrL.style.gridColumn = '1 / 4'; hdrL.textContent = 'Mode';
+    const hdrRid = document.createElement('span'); hdrRid.style.cssText = 'grid-column:5;text-align:left;letter-spacing:0;position:relative;left:-1ch;'; hdrRid.textContent = 'Riders';
+    const hdrP3 = document.createElement('span'); hdrP3.className = 'mode-pipe'; hdrP3.style.gridColumn = '6'; hdrP3.textContent = '|';
+    const hdrPct = document.createElement('span'); hdrPct.style.cssText = 'grid-column:7;text-align:right;letter-spacing:0;'; hdrPct.textContent = '%';
+    hdr.append(hdrL, hdrRid, hdrP3, hdrPct);
+    div.appendChild(hdr);
+
+    function addModeRow(mode) {
+      div.appendChild(makeSep());
+      const row = document.createElement('div');
+      row.className = 'mode-row';
+
+      const pipe = document.createElement('span');
+      pipe.className = 'mode-pipe'; pipe.textContent = '|';
+
+      const dot = document.createElement('span');
+      dot.className = 'mode-dot'; dot.style.background = MODE_COLORS[mode];
+
+      const lbl = document.createElement('span');
+      lbl.className = 'mode-lbl';
+      lbl.textContent = MODE_LABELS[mode];
+
+      const p2 = document.createElement('span'); p2.className = 'mode-pipe'; p2.textContent = '|';
+      const rid = document.createElement('span'); rid.className = 'stats-rid'; rid.textContent = '—';
+      const p3 = document.createElement('span'); p3.className = 'mode-pipe'; p3.textContent = '|';
+      const pct = document.createElement('span'); pct.className = 'stats-pct'; pct.textContent = '—';
+
+      row.append(pipe, dot, lbl, p2, rid, p3, pct);
+      div.appendChild(row);
+      statsRefs[mode] = { rid, pct };
+
+      function updateStyle() {
+        const on = activeModes.has(mode);
+        lbl.style.color      = on ? '#1a1a1a' : 'rgba(26,26,26,0.3)';
+        lbl.style.fontWeight = on ? 'bold' : '';
+        dot.style.opacity    = on ? '1' : '0.25';
+      }
+      row.addEventListener('mouseenter', () => { lbl.style.color = '#5a7fa8'; });
+      row.addEventListener('mouseleave', updateStyle);
+      row.addEventListener('click', () => {
+        activeModes.has(mode) ? activeModes.delete(mode) : activeModes.add(mode);
+        updateStyle();
+        redraw();
+      });
+    }
+
+    MODES.forEach(addModeRow);
+    div.appendChild(makeSep());
+    list.appendChild(div);
+  })();
+
+  function updateStats(activeFlows) {
+    const totals = {};
+    MODES.forEach(m => { totals[m] = 0; });
+    activeFlows.forEach(f => { MODES.forEach(m => { totals[m] += f[MODE_KEYS[m]] || 0; }); });
+
+    // Denominator = sum of only the currently active modes
+    const displayTotal = MODES.filter(m => activeModes.has(m))
+      .reduce((s, m) => s + totals[m], 0);
+    const fmtR = r => r >= 1000 ? `${(r / 1000).toFixed(1)}k` : Math.round(r).toString();
+    const has  = activeFlows.length > 0;
+
+    MODES.forEach(m => {
+      if (!statsRefs[m]) return;
+      const on = activeModes.has(m);
+      const r  = totals[m];
+      statsRefs[m].rid.textContent   = has && on ? fmtR(r) : '—';
+      statsRefs[m].pct.textContent   = has && on && displayTotal > 0 ? `${Math.round(r / displayTotal * 100)}%` : '—';
+      statsRefs[m].rid.style.opacity = on ? '1' : '0.3';
+      statsRefs[m].pct.style.opacity = on ? '1' : '0.3';
+    });
+  }
+
+  // ── Model logic steps ────────────────────────────────────────────────
+  const STEPS = [
+    {
+      id: '01', label: 'Extract',
+      desc: `The federal LODES dataset records a commuter count for every <span style="font-family:'Courier New',Courier,monospace;font-weight:bold">home→work</span> census block pair in Michigan (3.76M statewide). The model works from a regional subset: commutes where both the home and work block fall within the southeast Michigan bounding box surrounding the corridor. Each block is looked up to attach its coordinates and municipality before the geographic filter is applied.`,
+      code: `Source: federal LODES (2021)
+One row per home→work block pair
+  count = commuters on that pair
+
+Attach coordinates + municipality
+  to both home and work block
+
+Filter: both ends in corridor bbox
+  lat 42.06 to 42.86
+  lon 84.03 to 82.78
+
+Michigan statewide:  3,759,637
+Corridor region:     1,551,004`,
+    },
+    {
+      id: '02', label: 'Zones',
+      desc: "Each census block is assigned to the municipality it belongs to. These zone labels are what the visualization uses to group and display ridership by origin and destination. Blocks are assigned directly to municipalities rather than through intermediate geographies, which avoids boundary mismatches when political and census units do not nest cleanly.",
+      code: `Each block maps to one zone.
+
+Blocks → county subdivision name
+  (the municipality they fall in)
+
+No block contributes to
+more than one zone.
+
+→ (block, zone_name)`,
+    },
+    {
+      id: '03', label: 'Stations',
+      desc: "Every commute's home block and work block are each matched to the nearest station along the corridor. The assignment is exclusive: a block belongs to exactly one station catchment, so riders are never double-counted. The straight-line distance from each block to its assigned station is saved and converted into access and egress time in the cost step.",
+      code: `6 stations:
+  Ann Arbor, Dearborn, Detroit,
+  Royal Oak, Troy, Pontiac
+
+Each block → nearest station:
+  station = argmin haversine(
+    block, station_coords)
+
+Haversine distance (km):
+  a = sin²(Δlat/2)
+    + cos(φ1)·cos(φ2)·sin²(Δlon/2)
+  d = 2R·arcsin(√a)  R = 6371 km
+
+d_h = home block to home station
+d_w = work block to work station`,
+    },
+    {
+      id: '04', label: 'Filter',
+      desc: "A commute is included only if the home and work blocks land in different station catchments. Flows within the same catchment are excluded because rail does not meaningfully shorten the trip: a person living and working near the same station gains nothing from boarding a train. This step reduces eligible commuters from 1.55 million down to 743 thousand.",
+      code: `KEEP flow IF:
+  h_station != w_station
+
+Input:  1,551,004 corridor jobs
+Output:   743,053 jobs  (48%)
+Dropped:  807,951 jobs  (52%)`,
+    },
+    {
+      id: '05', label: 'Costs',
+      desc: `For each of the 743k eligible commutes, a utility score is computed for all 7 travel options. The score converts travel time and out-of-pocket cost into the same units using a value-of-time ($17.80/hr, the USDOT standard). Rail alternatives add up access to the home station, a wait for the train, scheduled in-vehicle time from the timetable, and a walk from the work-end station. Local transit is not modeled route-by-route; instead a distance-penalized constant is calibrated so the model's transit share matches the 4% metro-area rate from the 2021 American Community Survey. The value-of-time is the single most influential assumption in the model.`,
+      code: `β_time = 0.30   (VOT $17.80/hr)
+β_cost = 1.00   (normalization)
+ASC    = 0.0    (all alternatives)
+
+fare   = $5.00  wait = 15 min
+drive  = $0.21/mi  detour = 1.3×
+Speeds (km/h):
+  walk 4.8 · bike 19.3 · drive 48.3
+Dest parking ($/day):
+  AA $8 · DB $3 · DET $12
+  RO $2 · TR $1 ·  PT  $1
+
+Rail in-vehicle time (min):
+      AA  DB DET  RO  TR  PT
+  AA   —  31  40  49  56  65
+  DB  31   —   6  16  23  32
+  DET 40   6   —   8  14  23
+  RO  49  16   8   —   4  14
+  TR  56  23  14   4   —   7
+  PT  65  32  23  14   7   —
+
+V_rail_walk =
+  −0.30(t_w + 15 + t_rail + t_egr)
+  −1.00(5.00)
+V_rail_bike =
+  −0.30(t_b + 15 + t_rail + t_egr)
+  −1.00(5.00)
+V_rail_drive =
+  −0.30(t_d + 15 + t_rail + t_egr)
+  −1.00(5.00)
+V_drive =
+  −0.30(d_km·1.3/48.3·60)
+  −1.00(d_mi·0.21 + park_dest)
+V_walk =
+  −0.30(d_km·1.3/4.8·60)
+V_bike =
+  −0.30(d_km·1.3/19.3·60)
+  −1.00(d_km)
+V_local =
+  −14.0 − 0.50·d_km
+
+Access / egress (min):
+  t_w   = d_h·1.3/4.8·60  (walk)
+  t_b   = d_h·1.3/19.3·60 (bike)
+  t_d   = d_h·1.3/48.3·60 (drive)
+  t_egr = d_w·1.3/4.8·60  (shared)`,
+    },
+    {
+      id: '06', label: 'Logit',
+      desc: "Once utilities are computed, the logit formula turns them into probabilities. Each mode's share is proportional to its exponentiated utility score, so even modest utility differences produce real differences in ridership. Rail ridership for a flow equals the commuter count times the combined probability across the three rail access modes. One known limitation: the three rail alternatives are treated as independent of each other, which slightly overstates total rail share since they all share the same in-vehicle leg.",
+      code: `P(a) = exp(V_a) / Σ_j exp(V_j)
+  j ∈ {rw, rb, rd, dr, wk, bk, lc}
+
+P_rail = P(rw) + P(rb) + P(rd)
+riders = commuters · P_rail
+
+Model result:
+  35,305 riders / service day
+  4.7% rail share
+  743,053 eligible catchment jobs
+
+IIA caveat: the 3 rail paths share
+the in-vehicle leg. Nested logit
+sensitivity (not implemented):
+  λ = 1.0 → flat MNL (this model)
+  λ = 0.8 → moderate rail nest
+  λ = 0.6 → tight rail nest
+Inner nest scale must be <= outer.`,
+    },
+    {
+      id: '07', label: 'Aggregate',
+      desc: "Block-level riders are summed to station pairs and to home and work municipalities to produce the numbers shown in the visualization. Demand is concentrated on flows into Detroit and Ann Arbor, reflecting where commute volumes in the data are highest along the corridor.",
+      code: `Station pair boardings (riders/day):
+  DB  → DET   7,490
+  RO  → DET   6,565
+  PT  → DET   5,364
+  TR  → DET   4,817
+  AA  → DET   2,920
+  DB  → AA    2,304
+  DET → AA    1,297
+  RO  → AA    1,267
+  TR  → AA      889
+  PT  → AA      850
+  ... (30 pairs total, >= 3 riders)
+
+Total: 35,305 riders / service day`,
+    },
+  ];
+
+  (function buildLogic() {
+    const col = document.getElementById('logic-col');
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'step-btns';
+
+    const contentDiv = document.createElement('div');
+    contentDiv.className = 'step-content';
+
+    function showStep(i) {
+      btnRow.querySelectorAll('.step-btn').forEach((b, j) => {
+        b.classList.toggle('active', j === i);
+      });
+      const s = STEPS[i];
+      contentDiv.innerHTML = '';   // (no "01 · Extract" title: the bar already shows the number and name)
+      const descEl = document.createElement('div'); descEl.className = 'step-desc';
+      descEl.innerHTML = s.desc;
+      const codeEl = document.createElement('div'); codeEl.className = 'step-logic';
+      codeEl.textContent = s.code;
+      contentDiv.append(descEl, codeEl);
+    }
+
+    STEPS.forEach((s, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'step-btn';
+      btn.innerHTML = `<i>${s.id}</i><span>${s.label}</span>`;   // the box, then the name under it
+      btn.addEventListener('click', () => showStep(i));
+      btnRow.appendChild(btn);
+    });
+
+    col.appendChild(btnRow);
+    col.appendChild(contentDiv);
+    showStep(0);
+  })();
+
+  // ── Vis toggle (Both / Flows / Tracts) ───────────────────────────────
+  (function buildVisToggle() {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = [
+      'position:absolute', 'top:12px', 'left:12px', 'z-index:200',
+      'display:flex', 'border:1px solid #5a7fa8', 'background:#f0ede6',
+      'font-family:"Courier New",Courier,monospace', 'font-size:0.70rem',
+    ].join(';');
+
+    const opts = [
+      { key: 'both',   label: 'Both'   },
+      { key: 'flows',  label: 'Flows'  },
+      { key: 'tracts', label: 'Tracts' },
+    ];
+    const btnMap = {};
+
+    function setActive(key) {
+      visMode = key;
+      opts.forEach(({ key: k }) => {
+        btnMap[k].style.color      = k === visMode ? '#5a7fa8' : 'rgba(26,26,26,0.45)';
+        btnMap[k].style.fontWeight = k === visMode ? 'bold'    : '';
+      });
+      redraw();
+    }
+
+    opts.forEach(({ key, label }, i) => {
+      const btn = document.createElement('button');
+      btn.style.cssText = [
+        'font-family:inherit', 'font-size:inherit', 'background:none',
+        `border:none`, `border-left:${i > 0 ? '1px solid #5a7fa8' : 'none'}`,
+        'color:rgba(26,26,26,0.45)', 'padding:3px 9px',
+        'cursor:pointer', 'letter-spacing:0.04em',
+      ].join(';');
+      btn.textContent = label;
+      btn.addEventListener('click', () => setActive(key));
+      btnMap[key] = btn;
+      wrap.appendChild(btn);
+    });
+
+    setActive('both');
+    document.getElementById('map-container').appendChild(wrap);
+  })();
+
+  // ── Initial render ────────────────────────────────────────────────────
+  redraw();
+
+  // ── Re-fit the map when its area changes size (a phone turned, a window resized) ──
+  // fitProjection() re-frames the stations; then everything drawn once is moved to the new frame
+  // (town shapes, tract shading, rail line, town names, stations) and redraw() re-places the flows.
+  function refitMap() {
+    fitProjection();
+    svg.selectAll('path.muni-fill, path.muni-stroke, path.choro').attr('d', geoPath);
+    railG.selectAll('path').attr('d', geoPath);
+    labelG.selectAll('text.muni-label').attr('x', (d) => proj(d)[0]).attr('y', (d) => proj(d)[1]);
+    stnG.selectAll('circle').attr('cx', (d) => proj([d.lon, d.lat])[0]).attr('cy', (d) => proj([d.lon, d.lat])[1]);
+    stnG.selectAll('text').attr('x', (d) => proj([d.lon, d.lat])[0] + 7).attr('y', (d) => proj([d.lon, d.lat])[1] + 4);
+    redraw();
+  }
+  let lastSize = `${W}x${H}`, refitTimer;
+  new ResizeObserver(() => {
+    const size = `${mapEl.clientWidth}x${mapEl.clientHeight}`;
+    if (size === lastSize || !mapEl.clientWidth || !mapEl.clientHeight) return;
+    lastSize = size;
+    clearTimeout(refitTimer);
+    refitTimer = setTimeout(refitMap, 100);   // once the turn / resize settles
+  }).observe(mapEl);
+  // The framing measures the station labels, so it is only right once the label font and the phone
+  // styles have settled. On a real iPhone the first measurement can come out too large (labels measured
+  // bigger than drawn), which shrinks the map; fit again once the fonts are loaded and the page is done.
+  document.fonts?.ready.then(refitMap);
+  window.addEventListener('load', refitMap);
+  window.addEventListener('pageshow', (e) => { if (e.persisted) refitMap(); });   // back/forward cache
+
+})();
+</script>
+
+</body>
+</html>
