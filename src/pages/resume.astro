@@ -1,0 +1,240 @@
+---
+---
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Resume_David Roush</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+  <style>
+  body {
+      background: #f0ede6;
+      color: #1a1a1a;
+      font-family: 'Inter', sans-serif;
+      font-weight: 300;
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 4rem 2rem;
+  }
+
+  h1 { 
+      font-weight: 300; 
+      font-size: 2rem; 
+      margin-bottom: 0.25rem;
+      font-family: 'Courier New', Courier, monospace;
+  }
+
+  h2 {
+      font-weight: 500;
+      font-size: 1rem;
+      letter-spacing: 0.15em;
+      padding-bottom: 0rem;
+      margin-top: 0rem;
+      margin-bottom: 0.5rem;
+      font-family: 'Inter', sans-serif;
+      color: #5a7fa8;
+      /* border moved to inner wrapper below */
+  }
+
+  .h2-inner {
+      display: inline-block;
+      border-bottom: 0.2px solid #1a1a1a;
+      width: calc(100% - min-content - 3rem);  
+      padding-bottom: 0rem;
+  }
+
+  p { line-height: 1.6; margin: 0.4rem 0; }
+  strong { font-weight: 500; }
+  em { font-style: italic; color: #9a9590; }
+  hr { border: none; border-top: 0.2px solid #9a9590; margin: .5rem 0; }
+  ul { padding-left: 1.2rem; margin: 0.5rem 0; }
+  li { margin-bottom: 0.1rem; line-height: 1.6; }
+  a { color: #5a7fa8; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .entry {
+      display: grid;
+      grid-template-columns: 1fr min-content;
+      gap: 0 3rem;
+      margin-bottom: 0.2rem;
+      align-items: start;
+  }
+
+  .entry-header { 
+      grid-column: 1; 
+      font-weight: 700;
+      font-family: 'Inter', sans-serif;
+  }
+
+  .entry-date {
+      grid-column: 2;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 0.8em;
+      color: #9a9590;
+      white-space: nowrap;
+      padding-top: 0rem;
+      text-align: right;
+  }
+
+  .entry-body {
+      grid-column: 1;
+      margin-top: 0rem;
+  }
+
+  .entry-role {
+      grid-column: 1;
+      margin: 0;
+  }
+
+  .entry-loc {
+      grid-column: 2;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 0.8em;
+      color: #9a9590;
+      white-space: nowrap;
+      text-align: right;
+  }
+
+  /* ── PHONES (upright) ──
+     Beside the text, the date column (it never wraps; "September 2025 – May 2026" is ~200px) and its
+     3rem gap left the text ~120px wide. Instead each entry stacks: the title, then the date (left) and
+     place (right) on one line, then the role, then the bullets. Smaller page padding too. */
+  @media (max-width: 600px) {
+      body { padding: 2rem 1.25rem; }
+      h1 { font-size: 1.7rem; }
+      .entry {
+          grid-template-columns: 1fr auto;
+          grid-template-areas:
+              "header header"
+              "date   loc"
+              "role   role"
+              "body   body";
+          gap: 0.1rem 1rem;
+      }
+      .entry-header { grid-area: header; }
+      .entry-date   { grid-area: date; text-align: left; }
+      .entry-loc    { grid-area: loc; }
+      .entry-role   { grid-area: role; }
+      .entry-body   { grid-area: body; }
+  }
+  </style>
+  </head>
+  <body>
+
+    <h1>David Roush</h1>
+    <p>Warren, MI | <a href="mailto:davidrou@umich.edu">davidrou@umich.edu</a> | <a href="https://davidrsite.vercel.app">Portfolio</a> | <a href="https://www.linkedin.com/in/david-roush-15b01a292">LinkedIn</a></p>
+
+    <hr />
+
+    <h2>Education</h2>
+
+    <div class="entry">
+      <strong class="entry-header">University of Michigan | GPA: 3.89 | SAT: 1530</strong>
+      <span class="entry-date">May 2027</span>
+      <p class="entry-role">Taubman School of Architecture and Urban Planning & College of Literature, Sciences and the Arts</p>
+      <span class="entry-loc">Ann Arbor, MI</span>
+      <div class="entry-body">
+        <em>B.S. Architecture, A.B. Political Science, Minor in Computer Science</em>
+      </div>
+    </div>
+
+    <hr />
+
+    <h2>Experience</h2>
+
+    <div class="entry">
+      <strong class="entry-header">Michigan Central</strong>
+      <span class="entry-date">June 2026 – Present</span>
+      <em class="entry-role">Research Analyst</em>
+      <span class="entry-loc">Detroit, MI</span>
+      <div class="entry-body">
+        <ul>
+          <li>Built ecosystem strategy framing for the regional physical-AI / robotics landscape on a hardware–software graph; focus on edge-compute requirements, latency, sensor modalities, and types of model fusion, grounded in a fundamental sensor breakdown</li>
+          <li>Ran a census of LeRobot-tagged robotics datasets on Hugging Face which quantified 14,179 hours of data across 3,042 of 3,088 repositories and sorted 1,824 column labels into types, to identify data shortages</li>
+          <li>Drafted policy briefs for the Innovation Alliance across subgroup areas and created a framework for structuring Alliance meetings and policy drafting</li>
+          <li>Systematized production of systems visualizations by scripting with LLMs, turning ad hoc diagramming into repeatable workflows for consistent informational representation</li>
+          <li>Applied consistent systems methodology across dynamic curb deployment architectures, regional transit strategy, industrial land-expansion analysis, and district visualization</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="entry">
+      <strong class="entry-header">Infrastructure Operations Analyst (Detroit Department of Public Works)</strong>
+      <span class="entry-date">September 2025 – May 2026</span>
+      <em class="entry-role">Intern 365</em>
+      <span class="entry-loc">Detroit, MI</span>
+      <div class="entry-body">
+        <ul>
+          <li>Led coordination among DPW, Law, and OCFO to establish a cash deposit of $25,000 and increase efficacy of enforcement against improper work to reduce multimillion-dollar infrastructure remediation risk</li>
+          <li>Analyzed contracts and pertinent data for infrastructure essential to hundreds of millions in annual commerce</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="entry">
+      <strong class="entry-header">Detroit Mayoral Fellow (Mayor's Office, Jobs and Economy Team, Treasury)</strong>
+      <span class="entry-date">May 2025 – August 2025</span>
+      <em class="entry-role">Urban Governance Intern II</em>
+      <span class="entry-loc">Detroit, MI</span>
+      <div class="entry-body">
+        <ul>
+          <li>Developed Detroit hydrogen energy roadmap supporting $5-10 million in municipal savings via proposed investments with a geothermal fallback plan to ensure ROI</li>
+          <li>Built SQL forecasting model projecting $100M+ in post-abatement tax revenue across 40,000+ parcels</li>
+          <li>Modeled six amusement tax scenarios estimating $300M–$1.6B in revenue to support long-term fiscal planning</li>
+          <li>Streamlined invoice tracking system for $300K+ in annual rail crossing costs using Smartsheet and GIS integration</li>
+        </ul>
+      </div>
+    </div>
+
+    <hr />
+
+    <h2>Leadership</h2>
+
+    <div class="entry">
+      <strong class="entry-header">Michigan Political Consulting (At the University of Michigan)</strong>
+      <span class="entry-date">February 2025 – Present</span>
+      <em class="entry-role">Professional Development Chair</em>
+      <span class="entry-loc">Ann Arbor, MI</span>
+      <div class="entry-body">
+        <ul>
+          <li>Designed and led the technical curriculum for new-member development, building full session decks on Python/APIs, SQL, GIS, and LLMs to bring incoming members to a working data and computational baseline</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="entry">
+      <strong class="entry-header">University of Michigan - Residential Life</strong>
+      <span class="entry-date">August 2024 – May 2026</span>
+      <em class="entry-role">Residential Advisor</em>
+      <span class="entry-loc">Ann Arbor, MI</span>
+      <div class="entry-body">
+        <ul>
+          <li>Supported 30+ residents' wellbeing; led programming and coordinated response to conflicts and crises</li>
+        </ul>
+      </div>
+    </div>
+
+    <hr />
+
+    <h2>Other Projects</h2>
+
+    <ul>
+      <li>Built a SQL + API pipeline against Detroit's 45,000-record municipal permitting database to derive a deduplicated new-housing-unit count with an estimated 5-10x lower error than federal figures, validated by hand-checking sampled records against source data</li>
+      <li>Deployed as a live year-to-date tracker fed by a self-hosted Raspberry Pi pipeline; wrote C++ programs that generate at-scale massing drawings of each permitted building and a clustered city map, rebuilt automatically on each data refresh</li>
+      <li>Designed and deployed a live US homicide tracker on the same Raspberry Pi infrastructure with scheduled cron refreshes, establishing the deployment pattern reused across civic data projects</li>
+      <li>Designed a custom API pull against FEC data (50M+ records) enabling donor segmentation finer than the FEC site's native filters, scoped and executed solo within an MPC client engagement</li>
+    </ul>
+
+    <hr />
+
+    <h2>Skills & Coursework</h2>
+
+    <p><strong>Programming & Data:</strong> Python, SQL, C++, ML libraries</p>
+    <p><strong>AI Tools:</strong> Claude, Claude Code (agentic coding and LLM-scripted workflows)</p>
+    <p><strong>Geospatial:</strong> QGIS, PostGIS, Tableau</p>
+    <p><strong>Design & Visualization:</strong> Rhino, Grasshopper, Adobe Suite, HTML/CSS, Office & Google Suite</p>
+    <p><strong>Business & Strategy:</strong> Financial Analysis, Market Research, Public Finance, Tax Policy, Urban Policy Analysis</p>
+    <p><strong>Coursework:</strong> Microeconomics, Law & Public Policy, Comparative Welfare States (Netherlands), Circular Architecture (Switzerland), Discrete Mathematics, Construction</p>
+
+  </body>
+</html>

@@ -1,0 +1,16 @@
+# Files a program produces. They can be remade, so they are never saved.
+
+# the built site (made by: npm run build)
+dist/
+
+# Astro's working files
+.astro/
+
+# downloaded tools (made by: npm install)
+node_modules/
+
+# Private settings, if any are ever added
+.env
+
+# Files macOS adds to folders
+.DS_Store
