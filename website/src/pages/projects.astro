@@ -1,0 +1,307 @@
+---
+// Projects page: icons with the handwriting placed on them.
+// Built in "~/Desktop/Projects Icon Work" (see its README); export_to_site.py writes the
+// images and name measurements into public/projects-page/.
+// The page is laid out at a fixed 1600 x 1200 px (the handwriting was placed from that exact
+// layout) and scaled down to fit narrower windows.
+const A = "/projects-page";
+
+// Projects, in page order. href: null = no link yet (under construction).
+const projects = [
+  { id: "p1", name: "ARB-DTW-PNT Intercity Rail", href: "/transit", icon: "c1d",
+    about: "Study of ridership, investments needed, potential station placement, headways, funding and other considerations for the proposed service." },
+  { id: "p2", name: "Detroit Isometric Permit Tracker", href: "/permits", icon: "p3d",
+    about: "YTD Count of unique, new units permitted in Detroit, with logic of code displayed" },
+  { id: "p3", name: "Major U.S. Cities Homicide Tracker", href: "https://homicide-tracker.vercel.app", icon: "h17",
+    about: "Live connection of munucipal API's to provide an approximate year-to-date homicide rate in the US cities with over 200,000 residents in their city proper." },
+  { id: "p4", name: "Clothes Scanning", href: null, icon: "k14", about: "[About text]" },
+  { id: "p5", name: "Room Radio Indexing", href: "/projects/room_radio_indexing/", icon: "r7d", about: "[About text]" },
+];
+
+// TEMPORARY: projects under construction (greyed out, taped off, no hover). Remove an id
+// when that project is ready; when none are left, also delete the "under construction" CSS.
+const wip = ["p4"];
+---
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Projects_David Roush</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;800&display=swap" rel="stylesheet">
+    <script is:inline src="/projects-page/hand/names.js"></script>
+    <style is:global>
+      :root { --ink: #1a1a1a; }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      /* Homepage button: the same look as the home page lightbox's "Exit" (cream, raised edge,
+         uppercase Inter, blue text). Fixed in the top right corner of the page. */
+      .home-btn {
+        position: fixed; top: 22px; right: 24px; z-index: 30;
+        background: #f0ede6; color: #5a7fa8;
+        padding: 7px 16px;
+        font-family: 'Inter', sans-serif; font-weight: 500; font-size: 0.95rem;
+        letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; white-space: nowrap;
+        border: 2px outset #d8d5cc; cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+      .home-btn:hover { background: #5a7fa8; color: #f0ede6; }
+      html, body { background: #fff; }
+      body { color: var(--ink); font-family: 'Inter', sans-serif; overflow-x: hidden; }
+
+      /* The 1600 x 1200 px sheet, scaled by --s (set by the script) to fit the window,
+         centered when the window is wider. .fit takes the scaled height so the page scrolls right. */
+      .fit { width: 100%; height: calc(1200px * var(--s, 1)); overflow: hidden; }
+      .sheet { width: 1600px; height: 1200px; position: relative;
+               transform: scale(var(--s, 1)); transform-origin: top left; margin-left: var(--x, 0); }
+
+      .grid { display: grid; grid-template-columns: 0.25fr repeat(3, minmax(0, 1fr)) 0.25fr; }
+      .header { grid-column: 2 / 5; padding: 4rem 2.5rem 2rem; }
+      .title-space { height: 104px; }
+      .unit { padding: 2.5rem; display: block; cursor: pointer; color: inherit; text-decoration: none; }
+      .unit:focus { outline: none; }
+      .unit:focus-visible { outline: 1px solid var(--ink); outline-offset: -1rem; }
+      .label { height: 44px; margin-bottom: 0.9rem; }
+      .icon { width: 100%; height: 300px; object-fit: contain; object-position: left top; display: block;
+              filter: drop-shadow(5px 5px 0 rgba(26, 26, 26, 0.18)); }
+      /* About texts live elsewhere now; kept hidden (same text) so rows keep their exact height. */
+      .about { visibility: hidden; margin-top: 1.1rem; font-size: 0.8rem; line-height: 1.6; }
+      .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+      /* Handwriting layers, all in page px. */
+      .rest, .typed-layer { position: absolute; left: 0; top: 0; width: 1600px; height: 1200px; pointer-events: none; }
+      .marks, .name, .title-wrap { position: absolute; pointer-events: none; }
+      .marks, .name, .title-wrap img { image-rendering: pixelated; }   /* keep the 0.25 px squares sharp */
+      .typed-layer g { opacity: 0; }
+      .typed-layer text { fill: var(--ink); }
+
+      /* Hover or focus: everything in the project (.active) lifts; its handwritten name becomes type. */
+      .proj { transition: opacity 0.25s ease, transform 0.2s ease, filter 0.2s ease; }
+      .proj.active { transform: translate(-4px, -4px); }
+      .icon.active { filter: drop-shadow(9px 9px 0 rgba(26, 26, 26, 0.22)); }
+      .marks.active, g.active { filter: drop-shadow(4px 4px 0 rgba(26, 26, 26, 0.18)); }
+      .name.active { opacity: 0; }
+      g.active { opacity: 1; }
+
+      /* Title: gaps closed, with the same hard shadow as the icons. */
+      .title-wrap { filter: drop-shadow(5px 5px 0 rgba(26, 26, 26, 0.18)); }
+      .title-wrap img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+
+      /* ---- Upright phones: a vertical stack of cards, one per project. Each card is a copy of
+         the whole sheet showing only that project's area (so every placement stays exact). ---- */
+      .stack { display: none; padding: 24px 16px 48px; }
+      .card { position: relative; overflow: hidden; margin: 0 auto 40px; }
+      .card .sheet { position: absolute; left: 0; top: 0; margin: 0; }
+      .stacked .fit { display: none; }
+      .stacked .stack { display: block; }
+
+      /* ---- TEMPORARY: under construction (see `wip` above). Greyed out with a filter (not
+         opacity) so the parts keep their own opacity rules. ---- */
+      .proj.wip { filter: grayscale(1) opacity(0.32); }
+      .icon.wip { filter: grayscale(1) opacity(0.32) drop-shadow(5px 5px 0 rgba(26, 26, 26, 0.18)); }
+      .unit.wip { position: relative; cursor: default; }
+      .unit.wip::after {
+        content: ""; position: absolute; pointer-events: none; z-index: 1;
+        /* Red barrier tape (3 px pixels, shade, smudge, smear); its hard shadow is in the image. */
+        left: 1.5rem; top: 226px; width: calc(100% - 3rem + 5px); height: 49px;
+        background: url("/projects-page/tape.webp") 0 0 / 100% 100% no-repeat;
+        image-rendering: pixelated; }
+    </style>
+  </head>
+  <body>
+    <a class="home-btn" href="/">Homepage</a>
+    <div class="fit">
+      <div class="sheet">
+        <div class="grid">
+          <div class="header"><h1 class="title-space"><span class="sr">Projects</span></h1></div>
+        </div>
+
+        <div class="grid">
+          {projects.map((p, i) => {
+            const isWip = wip.includes(p.id);
+            const Tag = p.href && !isWip ? "a" : "div";
+            return (
+              <Tag class:list={["unit", { wip: isWip }]} data-id={p.id}
+                   href={Tag === "a" ? p.href : undefined}
+                   style={i % 3 === 0 ? "grid-column: 2" : undefined}>
+                <span class="sr">{p.name}{isWip ? " (under construction)" : ""}</span>
+                <div class="label"></div>
+                <img class:list={["icon", "proj", `proj-${p.id}`, { wip: isWip }]} src={`${A}/icons/${p.icon}.webp`} alt="" />
+                <p class="about" aria-hidden="true">{p.about}</p>
+              </Tag>
+            );
+          })}
+        </div>
+
+        <!-- Handwriting that belongs to no project: crosses, smudges. -->
+        <img class="rest" src={`${A}/hand/rest.webp`} alt="" />
+        <!-- The handwritten title, with its wide letter gaps closed. -->
+        <div class="title-wrap"><img src={`${A}/hand/title_closed.webp`} alt="" /></div>
+        <!-- Handwritten names and marks (added by the script) and the typed names. -->
+        <svg class="typed-layer" viewBox="0 0 1600 1200" aria-hidden="true"></svg>
+      </div>
+    </div>
+    <div class="stack"></div>
+
+    <script is:inline define:vars={{ wip }}>
+      const sheet = document.querySelector(".sheet");
+      const layer = document.querySelector(".typed-layer");
+      const SVG = "http://www.w3.org/2000/svg";
+      const canvas = document.createElement("canvas").getContext("2d");
+      const A = "/projects-page";
+
+      // Fit the 1600 px sheet to the window: shrink when narrower, center when wider.
+      function fit() {
+        const w = document.documentElement.clientWidth;
+        document.documentElement.style.setProperty("--s", Math.min(1, w / 1600));
+        document.documentElement.style.setProperty("--x", Math.max(0, (w - 1600) / 2) + "px");
+      }
+      fit();
+      addEventListener("resize", fit);
+
+      // Set an element's position and size from a page-px box (x0, y0, x1, y1).
+      function boxStyle(el, [x0, y0, x1, y1]) {
+        Object.assign(el.style, { left: x0 + "px", top: y0 + "px", width: (x1 - x0) + "px", height: (y1 - y0) + "px" });
+      }
+      // Place an image at a page-px box.
+      function place(cls, src, box) {
+        const img = document.createElement("img");
+        img.className = cls;
+        img.src = src;
+        img.alt = "";
+        boxStyle(img, box);
+        sheet.insertBefore(img, layer);
+      }
+      boxStyle(document.querySelector(".title-wrap"), NAMES.title.area);
+      // Each project's number/date/frame, and its handwritten name.
+      for (const [id, d] of Object.entries(NAMES)) {
+        if (!d.lines) continue;
+        const grey = wip.includes(id) ? " wip" : "";
+        place(`marks proj proj-${id}${grey}`, `${A}/hand/${id}_marks.webp`, d.group);
+        place(`name proj proj-${id}${grey}`, `${A}/hand/${id}.webp`, d.area);
+      }
+
+      // Typed names in Inter, all at ONE size with ONE line spacing. Size: the median of the
+      // handwritten lines' sizes, shrunk if any line would run wider than the widest handwritten
+      // line of its name. Each name starts at its handwritten left edge and is centered
+      // top-to-bottom in the space the handwriting filled.
+      const FONT = "Inter", WEIGHT = 400, SPACING = 1.3, SLACK = 12;   // SLACK: px a line may run past
+
+      async function build() {
+        await document.fonts.load(`${WEIGHT} 100px "${FONT}"`);
+        canvas.font = `${WEIGHT} 100px "${FONT}"`;
+        const capRise = canvas.measureText("H").actualBoundingBoxAscent / 100;
+        const widthPerPx = text => canvas.measureText(text).width / 100;
+
+        const items = Object.entries(NAMES).filter(([, d]) => d.lines);
+        const sizes = [], limits = [];
+        for (const [, d] of items) {
+          const room = Math.max(...d.lines.map(l => l.x1 - l.x0)) + SLACK;
+          d.lines.forEach((line, i) => {
+            sizes.push((line.base - line.top) / capRise);
+            limits.push(room / widthPerPx(d.text[i]));
+          });
+        }
+        sizes.sort((p, q) => p - q);
+        const size = Math.min(sizes[Math.floor(sizes.length / 2)], ...limits);
+        const step = size * SPACING;
+
+        for (const [id, d] of items) {
+          const g = document.createElementNS(SVG, "g");
+          g.setAttribute("class", `proj proj-${id}${wip.includes(id) ? " wip" : ""}`);
+          const left = Math.min(...d.lines.map(l => l.x0));
+          const span = d.lines[d.lines.length - 1].base - d.lines[0].top;
+          const block = size * capRise + (d.lines.length - 1) * step;
+          const firstBase = d.lines[0].top + (span - block) / 2 + size * capRise;
+          d.text.forEach((text, i) => {
+            const t = document.createElementNS(SVG, "text");
+            t.textContent = text;
+            t.setAttribute("x", left);
+            t.setAttribute("y", firstBase + i * step);
+            t.setAttribute("font-family", FONT);
+            t.setAttribute("font-weight", WEIGHT);
+            t.setAttribute("font-size", size);
+            g.appendChild(t);
+          });
+          layer.appendChild(g);
+        }
+      }
+      // Mark one project active (or none): CSS lifts it and swaps its name to type.
+      let active = null;
+      function activate(id) {
+        active = id;
+        document.querySelectorAll(".proj").forEach(el => el.classList.toggle("active", el.classList.contains(`proj-${id}`)));
+      }
+      const touch = matchMedia("(hover: none)").matches;
+      // Give every project link under `root` its hover, keyboard and touch behavior.
+      function attach(root) {
+        root.querySelectorAll(".unit").forEach(unit => {
+          const id = unit.dataset.id;
+          if (unit.classList.contains("wip")) return;          // under construction: no animation
+          unit.addEventListener("mouseenter", () => activate(id));
+          unit.addEventListener("mouseleave", () => activate(null));
+          unit.addEventListener("focus", () => activate(id));  // keyboard
+          unit.addEventListener("blur", () => activate(null));
+          // Touch: the first tap shows the typed name, the second opens the project.
+          unit.addEventListener("click", e => {
+            if (touch && active !== id) { e.preventDefault(); activate(id); }
+          });
+        });
+      }
+      attach(sheet);
+      // Touch: tapping empty space clears the selection.
+      document.addEventListener("click", e => { if (touch && !e.target.closest(".unit")) activate(null); });
+
+      // ---- Upright phones: one card per area, top to bottom. Areas are page-px boxes:
+      // the title, then each project's icon plus its handwriting (number, date, frame, name).
+      const stack = document.querySelector(".stack");
+      const PAD = 16;   // page px of breathing room around each area
+      function areas() {
+        // Positions in page px: on-screen rectangles relative to the sheet, undoing its scale.
+        const sheetBox = sheet.getBoundingClientRect(), k = 1600 / sheetBox.width;
+        const pagePx = el => {
+          const r = el.getBoundingClientRect();
+          return [(r.left - sheetBox.left) * k, (r.top - sheetBox.top) * k,
+                  (r.right - sheetBox.left) * k, (r.bottom - sheetBox.top) * k];
+        };
+        const list = [{ id: "title", box: NAMES.title.area }];
+        for (const unit of sheet.querySelectorAll(".unit")) {
+          const id = unit.dataset.id;
+          const boxes = [pagePx(unit.querySelector(".icon")), NAMES[id].group];
+          list.push({ id, box: [Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])),
+                                Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))] });
+        }
+        return list;
+      }
+      function buildStack(list) {
+        stack.innerHTML = "";
+        const width = document.documentElement.clientWidth - 32;
+        for (const { id, box: [x0, y0, x1, y1] } of list) {
+          const s = width / (x1 - x0 + 2 * PAD);
+          const card = document.createElement("div");
+          card.className = "card";
+          card.style.width = width + "px";
+          card.style.height = (y1 - y0 + 2 * PAD) * s + "px";
+          const copy = sheet.cloneNode(true);
+          // Each card's copy exposes only its own part to screen readers and the keyboard.
+          copy.querySelectorAll(".unit").forEach(u => {
+            if (u.dataset.id !== id) { u.setAttribute("aria-hidden", "true"); u.tabIndex = -1; }
+          });
+          if (id !== "title") copy.querySelector("h1").setAttribute("aria-hidden", "true");
+          copy.style.transform = `scale(${s}) translate(${PAD - x0}px, ${PAD - y0}px)`;
+          card.appendChild(copy);
+          stack.appendChild(card);
+          attach(copy);
+        }
+      }
+      const upright = matchMedia("(max-width: 700px) and (orientation: portrait)");
+      function layout() {
+        document.body.classList.remove("stacked");   // measure areas on the visible sheet
+        if (!upright.matches) { stack.innerHTML = ""; return; }
+        const list = areas();
+        document.body.classList.add("stacked");
+        buildStack(list);
+      }
+      build().then(layout);
+      upright.addEventListener("change", layout);
+    </script>
+  </body>
+</html>
