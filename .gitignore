@@ -17,3 +17,16 @@ node_modules/
 
 # Files macOS adds to folders
 .DS_Store
+
+# transit model: downloaded census files and the tables the scripts rebuild
+projects/transit/mi_od_main_JT01_2021.csv*
+projects/transit/mi_xwalk.csv.gz
+projects/transit/corridor_od_*.csv
+projects/transit/corridor_with_times.csv
+projects/transit/output_*.csv
+projects/transit/station_mileposts.csv
+projects/transit/transit_flows.json
+
+# Python
+.venv/
+__pycache__/

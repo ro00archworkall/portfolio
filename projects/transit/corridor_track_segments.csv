@@ -1,0 +1,29 @@
+segment_id,subdivision,owner_railroad,trackage_rights,mp_from_ann_arbor_start,mp_from_ann_arbor_end,segment_miles,num_tracks,passenger_service,fra_class_est,max_speed_passenger_mph_est,data_source,notes
+1,MICHIGAN LINE (NS),AMTK,NS,0.00,8.00,8.00,1,Y,4,79,estimated,Ann Arbor station east to Ypsilanti area; 1-track main line; gap in NARN query results — track count and class estimated from corridor knowledge
+2,MICHIGAN LINE (NS),AMTK,NS,8.00,12.00,4.00,1,Y,4,79,estimated,Ypsilanti through western Wayne County; gap in NARN query results
+3,MICHIGAN LINE (NS),AMTK,NS,12.00,27.10,15.10,1,Y,4,79,estimated,Wayne County through Westland; gap in NARN query results; single main track expected
+4,MICHIGAN LINE (NS),AMTK,NS,27.10,27.23,0.13,2,Y,4,79,NARN_OBJECTID_298158,Wayne area; 2-track section begins; NARN confirmed
+5,MICHIGAN LINE (NS),AMTK,NS,27.23,28.33,1.10,2,Y,4,79,NARN_OBJECTID_298157,Wayne/Westland 2-track section; NARN confirmed
+6,MICHIGAN LINE (NS),AMTK,NS,28.33,31.57,3.24,1,Y,4,79,NARN_OBJECTID_298154,Drops back to 1 track through Garden City area; NARN confirmed
+7,MICHIGAN LINE (NS),AMTK,NS,31.57,35.31,3.74,1,Y,4,79,NARN_OBJECTID_297621,Continuing east — Garden City/Inkster area; NARN confirmed
+8,MICHIGAN LINE (NS),AMTK,NS,35.31,42.79,7.48,1,Y,4,79,NARN_OBJECTID_298148,Inkster/Dearborn approach; longest confirmed eastern segment; NARN confirmed
+9,MICHIGAN LINE (NS),AMTK,NS,42.79,43.12,0.33,2,Y,4,79,NARN_OBJECTID_298497,Dearborn 2-track approach segment; NARN confirmed
+10,MICHIGAN LINE (NS),AMTK,NS,43.12,43.44,0.32,1,Y,4,79,NARN_OBJECTID_298686,Short single-track segment in Dearborn approach; speed drops in urban zone; NARN confirmed
+11,MICHIGAN LINE (CSAO),CSAO,AMTK,43.44,44.33,0.89,2,Y,4,79,NARN_OBJECTID_297624,CSAO (Conrail Shared Assets) connector in Detroit terminal area; 2 tracks; NARN confirmed
+12,DETROIT TERMINAL CONNECTOR,unknown,AMTK,44.33,46.72,2.39,2,Y,4,79,estimated,Junction move from Michigan Line to CN Holly Sub in Detroit terminal area; actual connector routing needs verification against railroad track chart
+13,CN HOLLY,CN,AMTK,46.72,46.75,0.03,2,Y,4,79,NARN_OBJECTID_297614,Holly Sub entry at Detroit New Center area; NARN confirmed
+14,CN HOLLY,CN,AMTK,46.75,46.84,0.09,2,Y,4,79,NARN_OBJECTID_297981,Short 2-track segment; NARN confirmed
+15,CN HOLLY,CN,AMTK,46.84,48.23,1.39,2,Y,4,79,NARN_OBJECTID_297617,Detroit New Center 2-track main segment; NARN confirmed
+16,CN HOLLY,CN,AMTK,48.23,48.28,0.05,1,Y,4,79,NARN_OBJECTID_297615,Single-track segment — likely a junction or yard limit; NARN confirmed
+17,CN HOLLY,CN,AMTK,48.28,48.37,0.09,1,Y,4,79,NARN_OBJECTID_297616,Short single-track segment continuing; NARN confirmed
+18,CN HOLLY,CN,AMTK,48.37,49.14,0.77,2,Y,4,79,NARN_OBJECTID_300533,Returns to 2 track; NARN confirmed
+19,CN HOLLY,CN,AMTK,49.14,49.57,0.44,2,Y,4,79,NARN_OBJECTID_297982,2-track segment continuing north; NARN confirmed
+20,CN HOLLY,CN,AMTK,49.57,49.92,0.35,2,Y,4,79,NARN_OBJECTID_297858,2-track segment; NARN confirmed
+21,CN HOLLY,CN,AMTK,49.92,52.22,2.30,2,Y,4,79,NARN_OBJECTID_297579,2-track segment through Highland Park/Ferndale area; NARN confirmed
+22,CN HOLLY,CN,AMTK,52.22,52.29,0.07,2,Y,4,79,NARN_OBJECTID_297980,Short 2-track segment; NARN confirmed
+23,CN HOLLY,CN,AMTK,52.29,53.32,1.03,2,Y,4,79,NARN_OBJECTID_297863,2-track segment; NARN confirmed
+24,CN HOLLY,CN,AMTK,53.32,55.65,2.33,2,Y,4,79,NARN_OBJECTID_296487,2-track through Royal Oak/Birmingham area; NARN confirmed
+25,CN HOLLY,CN,AMTK,55.65,60.22,4.57,2,Y,4,79,NARN_OBJECTID_298719,2-track through Bloomfield Hills area; NARN confirmed
+26,CN HOLLY,CN,AMTK,60.22,66.63,6.42,2,Y,4,79,NARN_OBJECTID_298164,2-track approaching Pontiac; longest Holly segment; NARN confirmed
+27,CN HOLLY,CN,AMTK,66.63,67.70,1.06,2,Y,4,79,NARN_OBJECTID_295649,2-track entering Pontiac; NARN confirmed
+28,CN HOLLY,CN,AMTK,67.70,68.20,0.50,2,Y,4,79,NARN_OBJECTID_297630,Pontiac terminal approach; NARN confirmed

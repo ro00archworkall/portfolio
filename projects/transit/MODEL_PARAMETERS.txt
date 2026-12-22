@@ -1,0 +1,174 @@
+# MODEL_PARAMETERS.txt
+# Status key:
+#   FILLED  — value is set; source noted.
+#   DEFAULT — standard industry figure used for trial run; citable but not calibrated to this corridor.
+#   NEEDED  — requires a decision or external research before the model can run.
+# -------------------------------------------------------------------------
+
+
+# ---- STATIONS (6 active nodes for base model) ----------------------------
+# Coordinates from NARN geometry spatial projection (place_stations.py).
+# Stations 7–12 left blank; add when corridor is extended.
+
+station_1_name, string: Ann Arbor                          # FILLED
+station_1_lat, float (decimal degrees): 42.2792            # FILLED — Amtrak station
+station_1_lon, float (decimal degrees): -83.7312           # FILLED
+
+station_2_name, string: Dearborn                           # FILLED
+station_2_lat, float (decimal degrees): 42.3229            # FILLED — NARN projection
+station_2_lon, float (decimal degrees): -83.1827           # FILLED
+
+station_3_name, string: Detroit (New Center)               # FILLED
+station_3_lat, float (decimal degrees): 42.3679            # FILLED — New Center Amtrak stop
+station_3_lon, float (decimal degrees): -83.0726           # FILLED
+
+station_4_name, string: Royal Oak                          # FILLED
+station_4_lat, float (decimal degrees): 42.4890            # FILLED — NARN Holly Sub, OID 296487 endpoint
+station_4_lon, float (decimal degrees): -83.1480           # FILLED
+
+station_5_name, string: Troy                               # FILLED
+station_5_lat, float (decimal degrees): 42.5560            # FILLED — NARN Holly Sub, OID 298719 endpoint
+station_5_lon, float (decimal degrees): -83.1940           # FILLED
+
+station_6_name, string: Pontiac                            # FILLED
+station_6_lat, float (decimal degrees): 42.6381            # FILLED — Amtrak station
+station_6_lon, float (decimal degrees): -83.2908           # FILLED
+
+station_7_name, string: (unused in base model)
+station_7_lat, float (decimal degrees): (unused)
+station_7_lon, float (decimal degrees): (unused)
+
+station_8_name, string: (unused in base model)
+station_8_lat, float (decimal degrees): (unused)
+station_8_lon, float (decimal degrees): (unused)
+
+station_9_name, string: (unused in base model)
+station_9_lat, float (decimal degrees): (unused)
+station_9_lon, float (decimal degrees): (unused)
+
+station_10_name, string: (unused in base model)
+station_10_lat, float (decimal degrees): (unused)
+station_10_lon, float (decimal degrees): (unused)
+
+station_11_name, string: (unused in base model)
+station_11_lat, float (decimal degrees): (unused)
+station_11_lon, float (decimal degrees): (unused)
+
+station_12_name, string: (unused in base model)
+station_12_lat, float (decimal degrees): (unused)
+station_12_lon, float (decimal degrees): (unused)
+
+
+# ---- RAIL TRAVEL TIMES (station-to-station, minutes) --------------------
+# Derived from corridor_with_times.csv (all-Class-4 model, 79 mph max,
+# 1.3 mph/s service deceleration, 2-min dwell excluded).
+# These are theoretical max-speed times; apply schedule_factor if anchoring
+# to observed Wolverine times (~0.65–0.70 multiplier on segment times).
+
+segment_time_stn1_to_stn2, float (minutes): 31.1          # FILLED — Ann Arbor → Dearborn
+segment_time_stn2_to_stn3, float (minutes): 6.4           # FILLED — Dearborn → Detroit (New Center)
+segment_time_stn3_to_stn4, float (minutes): 7.9           # FILLED — Detroit → Royal Oak
+segment_time_stn4_to_stn5, float (minutes): 4.5           # FILLED — Royal Oak → Troy
+segment_time_stn5_to_stn6, float (minutes): 7.0           # FILLED — Troy → Pontiac
+segment_time_stn6_to_stn7, float (minutes): (unused)
+segment_time_stn7_to_stn8, float (minutes): (unused)
+segment_time_stn8_to_stn9, float (minutes): (unused)
+segment_time_stn9_to_stn10, float (minutes): (unused)
+segment_time_stn10_to_stn11, float (minutes): (unused)
+segment_time_stn11_to_stn12, float (minutes): (unused)
+
+
+# ---- SERVICE FREQUENCY ------------------------------------------------------
+
+headway, float (minutes between trains): NEEDED — service planning decision.
+# Suggested starting values for sensitivity: 30 min (urban commuter standard),
+# 60 min (minimal intercity). Wait time in model = headway / 2.
+
+
+# ---- LOGIT COEFFICIENTS -----------------------------------------------------
+# Normalized: b_cost = 1.0 (per dollar). VOT = b_time / b_cost.
+# b_time derived from USDOT 2023 surface transportation VOT guidance:
+# $17.80/hr personal travel = $0.297/min ≈ 0.30.
+# Source: USDOT Office of Transportation Policy, "Revised Departmental
+# Guidance on Valuation of Travel Time" (2023 update).
+# NOTE: These are provisional. Calibration to a local SP survey or to an
+# observed mode-share anchor point is strongly recommended before final runs.
+
+b_time, float (disutility per minute): 0.30               # DEFAULT — USDOT VOT $17.80/hr
+b_cost, float (disutility per dollar): 1.0                # DEFAULT — normalization anchor
+
+
+# ---- ALTERNATIVE-SPECIFIC CONSTANTS (ASCs) ----------------------------------
+# Set to 0.0 for trial run (no inherent modal preference beyond cost/time).
+# This is the standard null starting point in mode-choice modeling.
+# Calibrate against an observed mode-share anchor once one is available
+# (e.g., existing Wolverine ridership, NHTS mode shares for this corridor).
+
+ASC_rail, float: 0.0                                      # DEFAULT — neutral, uncalibrated
+ASC_drive, float: 0.0                                     # DEFAULT — neutral, uncalibrated
+ASC_walk, float: 0.0                                      # DEFAULT — neutral, uncalibrated
+ASC_bike, float: 0.0                                      # DEFAULT — neutral, uncalibrated
+U_local, float (fixed utility for local transit): -18.0              # DEFAULT — trial value.
+# Enters softmax denominator as exp(U_local); no time/cost calculation.
+# With b_time=0.30, b_cost=1.0, typical V_rail ≈ -15 to -25 on this corridor.
+# At U_local=-18: exp(-18)≈1.5e-9, giving local transit ~1% share on a short
+# O-D (Royal Oak→Detroit). At -16 it competes; at -20 it is negligible.
+# CAUTION: the -3 to -5 range sometimes cited applies to models with b_time
+# ≈ 0.02–0.05 (much smaller scale); do NOT use that range here.
+# Sensitivity: run at -16 (strong bus, Detroit inner-city) and -20 (negligible).
+
+
+# ---- SPEEDS -----------------------------------------------------------------
+# Standard planning figures; well-established in pedestrian/cycling research.
+
+speed_walk, float (km/h): 4.8                             # DEFAULT — 3.0 mph, AASHTO pedestrian standard
+speed_bike, float (km/h): 19.3                            # DEFAULT — 12.0 mph, NACTO cycling planning figure
+speed_drive, float (km/h): 48.3                           # DEFAULT — 30.0 mph urban network access speed
+                                                           #   (accounts for signals/turns on access trip,
+                                                           #    not highway speed)
+
+
+# ---- CATCHMENT RADII --------------------------------------------------------
+# Standard values from rail station access literature.
+
+catchment_walk, float (km): 1.2                           # DEFAULT — 0.75 mi, standard rail walk-access radius
+catchment_bike, float (km): 4.8                           # DEFAULT — 3.0 mi, standard bike-access radius
+catchment_drive, float (km): 24.1                         # DEFAULT — 15.0 mi, park-and-ride drive radius
+
+
+# ---- COSTS ------------------------------------------------------------------
+
+fare_rail, float (dollars, one-way): 5.00                             # DEFAULT — trial value.
+# Comparable benchmarks: Amtrak Wolverine AA→Detroit ~$14 (intercity pricing);
+# Metra Chicago zone fares $3–9 (commuter pricing); SMART bus $2 (local).
+# For a new commuter service, $4–8 is a defensible range. Model is sensitive
+# to this — run sensitivity at $3, $5, and $8.
+
+parking_PnR, float (dollars per day): 0.00                           # DEFAULT — free PnR assumption.
+# Rider parks at home-station park-and-ride lot (cost on rail_drive alternative).
+# Most commuter PnR is free or $0–3/day to incentivize ridership.
+
+parking_dest, float (dollars per day): 10.00                         # DEFAULT — corridor-wide trial.
+# Rider parks at destination if they DRIVE all the way (cost on drive alternative only).
+# Published daily rates (2024 approximate):
+#   Downtown Detroit: $10–18/day  |  Ann Arbor downtown: $8–15/day
+#   Royal Oak/Troy: $0–5/day (surface lots)
+# $10 reflects Detroit-heavy destination mix; sensitivity-test at $5 and $15.
+
+cost_drive_permile, float (dollars per mile, out-of-pocket): 0.21           # DEFAULT — AAA 2024 variable
+                                                                              # cost (fuel + tires + maintenance),
+                                                                              # not full ownership cost.
+                                                                              # Source: AAA "Your Driving Costs" 2024.
+
+
+# ---- DETOUR FACTOR ----------------------------------------------------------
+
+detour_factor, float (dimensionless): 1.3                 # DEFAULT — CLAUDE.md spec; standard
+                                                           # straight-line to network distance multiplier.
+
+
+# ---- NESTED LOGIT SENSITIVITY (lambda sweep) --------------------------------
+
+lambda_high, float (nest scale): 1.0                      # FILLED — reproduces flat MNL exactly
+lambda_mid, float (nest scale): 0.8                       # FILLED
+lambda_low, float (nest scale): 0.6                       # FILLED
