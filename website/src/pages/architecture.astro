@@ -1,12 +1,12 @@
 ---
 // src/pages/architecture.astro
-// Spreads are pre-rendered from public/Architecture/portfolio.pdf (pages 2–5,
-// the four content spreads) into public/Architecture/pages/spread-1..4.webp.
+// Spreads are pre-rendered from public/architecture/portfolio.pdf (pages 2–5,
+// the four content spreads) into public/architecture/pages/spread-1..4.webp.
 // To regenerate after the PDF changes:
-//   cd public/Architecture
+//   cd public/architecture
 //   pdftoppm -png -r 144 portfolio.pdf pages/page
 //   (convert the wide content pages to spread-N.webp; drop the blank covers)
-const spreads = [1, 2, 3, 4].map((n) => `/Architecture/pages/spread-${n}.webp`);
+const spreads = [1, 2, 3, 4].map((n) => `/architecture/pages/spread-${n}.webp`);
 ---
 
 <html lang="en">
