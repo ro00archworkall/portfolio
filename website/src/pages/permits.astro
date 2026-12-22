@@ -1,0 +1,2027 @@
+---
+import fs from 'node:fs';
+import path from 'node:path';
+import PipelineRule from '../components/PipelineRule.astro';
+
+// ── Massing drawings (prototype) ─────────────────────────────────────────
+// One at-scale SVG per building (or per site composite), written by the C++
+// massing program into public/projects/permits/massing/. Each SVG carries a <metadata>
+// JSON block: parcel, neighborhood, its permits (CSV row, CSV units, the
+// page's type bucket), source rule, new vs. renovation. Each property is shown
+// once: if a parcel has a composite drawing, its single-building drawings are
+// left out. Ordered largest unit count first (the CSV's units, as the charts).
+const MASSING_DIR = 'public/projects/permits/massing';
+const MASSING_SCALE = 0.75;   // on-page size of the 1 px-per-foot drawings
+const svgFiles = [];
+const walk = (dir) => {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walk(full);
+    else if (entry.name.endsWith('.svg')) svgFiles.push(full);
+  }
+};
+try { walk(MASSING_DIR); } catch { /* no drawings yet: the panel stays empty */ }
+const drawingsAll = svgFiles.map((file) => {
+  const text = fs.readFileSync(file, 'utf-8');
+  const unescape = (s) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const meta = JSON.parse(unescape(text.match(/<metadata>([\s\S]*?)<\/metadata>/)?.[1] ?? '{}') || '{}');
+  const permits = meta.permits ?? [];
+  return {
+    src: '/' + path.relative('public', file).split(path.sep).join('/'),
+    parcel: meta.parcel ?? text.match(/<desc>parcel:([^<]*)<\/desc>/)?.[1] ?? '',
+    neighborhood: meta.neighborhood ?? 'Unknown',
+    buckets: [...new Set(permits.map((p) => p.bucket))],
+    // units per type bucket, so a type filter counts only its own permits' units
+    bucketUnits: permits.reduce((o, p) => ({ ...o, [p.bucket]: (o[p.bucket] || 0) + (p.units || 0) }), {}),
+    kind: meta.kind ?? 'new',
+    source: meta.source ?? '',
+    units: permits.reduce((n, p) => n + (p.units || 0), 0),
+    // the SVG's own title lines (x='12'); the band they sit in is cropped off on the page
+    // and the lines are shown as page text instead (C++: title = 14 + 11 x lines)
+    titles: [...text.matchAll(/<text x='12'[^>]*>([^<]*)<\/text>/g)].map((m) => unescape(m[1])),
+    width: Number(text.match(/width='(\d+)'/)?.[1] ?? 0),
+    height: Number(text.match(/height='(\d+)'/)?.[1] ?? 0),
+    composite: file.includes(`${path.sep}composite${path.sep}`),
+    addresses: [...new Set(permits.map((p) => p.address))],
+  };
+});
+for (const d of drawingsAll) d.band = 14 + 11 * d.titles.length;
+const compositeParcels = new Set(drawingsAll.filter((d) => d.composite).map((d) => d.parcel));
+const drawings = drawingsAll
+  .filter((d) => d.composite || !compositeParcels.has(d.parcel))
+  .sort((a, b) => b.units - a.units || a.src.localeCompare(b.src));
+import { PIPELINE, PIPELINE_ENTRY, PIPELINE_EXIT } from '../components/permit-pipeline';
+
+// last_updated.txt is written by the Raspberry Pi pipeline at the end of each run
+// (ISO 8601 with offset, e.g. 2026-06-04T13:00:31-04:00). Reading it here makes the
+// stamp reflect when the data was actually pulled, not when Vercel built the page.
+// Fall back to build time so a missing file never fails the build.
+let buildDate;
+try {
+  buildDate = new Date(fs.readFileSync('public/projects/permits/last_updated.txt', 'utf-8').trim());
+} catch {
+  buildDate = new Date();
+}
+// ── Column widths ────────────────────────────────────────────────────────
+// The diagram is monospace on a fixed canvas, so the widest value and the
+// widest result are exact functions of the data. Sizing each column to its
+// widest member puts that column's right edge as far LEFT as it can go while
+// still fitting every entry — and a longer string later re-fits the column
+// rather than clipping.
+//
+// Measured: 'Courier New' advances exactly 0.6em per character here.
+// These constants MIRROR the matching CSS values. Change one, change both.
+const MONO_ADVANCE = 0.6;
+const OPERAND_SIZE = 0.98;   // --operand-size
+const OPERAND_PAD  = 0.42;   // .operand horizontal padding
+const OP_SIZE      = 0.62;   // --op-size
+const OP_TRACKING  = 0.06;   // .op letter-spacing, in em
+const OP_PAD       = 0.34;   // .op horizontal padding
+const OUTCOME_SIZE = 0.8;    // .outcome font-size
+const OUTCOME_PAD  = 0.4;    // .outcome horizontal padding
+const CARET_W      = 0.73;   // .operand-drawer gap + caret glyph
+const OP_STRETCH   = 1.6;    // slack past the longest operator, so its swatch
+                             // still visibly bridges toward the value column
+
+const allRules = PIPELINE.flatMap((section) =>
+  section.nodes.flatMap((node) => (node.kind === 'and' ? node.rules : [node]))
+);
+
+// Subject column: right-aligned text, so every operator's text starts on one x.
+// Grouped rows are enclosed rather than indented, so they need no allowance.
+const subjectWidth = Math.max(...allRules.map((rule) =>
+  rule.subject.length * MONO_ADVANCE * OPERAND_SIZE + 2 * OPERAND_PAD
+));
+
+// Widest operator text, which sets how much of .lhs the chip needs at minimum.
+const operatorWidth = Math.max(...allRules.map((rule) =>
+  rule.op.name.length * MONO_ADVANCE * OP_SIZE
+  + rule.op.name.length * OP_TRACKING * OP_SIZE
+  + 2 * OP_PAD
+));
+
+const lhsWidth = subjectWidth + operatorWidth + OP_STRETCH;
+
+// No rule trails a clause inline any more, so every value can run to one edge.
+const valueWidth = Math.max(...allRules.map((rule) =>
+  (rule.object?.length ?? 0) * MONO_ADVANCE * OPERAND_SIZE
+  + 2 * OPERAND_PAD
+  + (rule.drawer ? CARET_W : 0)
+));
+
+const outcomeWidth = Math.max(...allRules.map((rule) =>
+  rule.result.text.length * MONO_ADVANCE * OUTCOME_SIZE + 2 * OUTCOME_PAD
+));
+
+const flowVars = [
+  `--subject-w:${subjectWidth.toFixed(2)}rem`,
+  `--lhs-w:${lhsWidth.toFixed(2)}rem`,
+  `--value-w:${valueWidth.toFixed(2)}rem`,
+  `--outcome-w:${outcomeWidth.toFixed(2)}rem`,
+].join(';');
+
+const lastUpdated = buildDate.toLocaleString('sv-SE', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+  timeZone: 'America/Detroit'
+}).replace(' ', 'T') + ' EST';
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Detroit Housing Permits_David Roush</title>
+  <style is:global>
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  /* RESPONSIVE SIZING. The page was designed on a 3024 x 1722 canvas at a 23.59px root,
+     then shrunk to the window with CSS zoom. Zoom is gone: the root size itself follows
+     the window, min(0.78vw, 1.37vh) = 23.59px x min(width/3024, height/1722), the exact
+     scale the zoom used to apply. Everything is in rem (or --u, one design pixel, below),
+     so the whole page scales together with no zoom.
+     The floor (11px) keeps the smallest text (0.8rem) at or above 9px, the minimum
+     Safari will draw: shrinking past that made text larger than its boxes and overlap.
+     Below the floor the layout reflows (panels stack) instead of shrinking. Browser zoom
+     changes the window's size in CSS px, so it moves the page along the same path. */
+  /* iPhone Safari enlarges some text on its own when the phone is sideways (text autosizing),
+     which breaks layouts sized in exact px; this turns that off. */
+  html {
+    font-size: max(11px, min(0.78vw, 1.37vh));
+    -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    overflow: auto;
+    background: #1a1a1a;
+    color: #f0ede6;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 1rem;
+    line-height: 1.2;
+  }
+
+  /* The fixed-size canvas the whole page lives on. A load-time script sets
+     `zoom` so it fits the screen; native browser zoom / iPad pinch then
+     enlarges it and you scroll across. */
+  /* ── RULE STYLE ──────────────────────────────────────────
+     Every divider is a solid rail / dashed stroke / solid rail sandwich,
+     built from three stacked gradients rather than a border.
+     `border-style: dashed` gives no control over dash length — each engine
+     picks its own — so the dashes here are stated outright and render
+     identically everywhere. */
+  .stage::before,
+  .left-explanation::before,
+  .right-panel::before,
+  .chart-section + .chart-section::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: var(--rule-thickness);
+    /* The dashed layer fills the whole thickness and the two rails paint over
+       its edges. The exposed band is therefore always exactly centred — it is
+       what is left after equal bites from both sides — rather than a centred
+       layer that sub-pixel rounding can nudge off-axis. */
+    background-image:
+      linear-gradient(var(--rule-color), var(--rule-color)),
+      linear-gradient(var(--rule-color), var(--rule-color)),
+      repeating-linear-gradient(to right,
+        var(--rule-color) 0 var(--rule-dash),
+        transparent var(--rule-dash) calc(var(--rule-dash) + var(--rule-gap)));
+    background-size:
+      100% var(--rule-rail),
+      100% var(--rule-rail),
+      100% 100%;
+    background-position: left top, left bottom, left top;
+    background-repeat: no-repeat;
+    box-shadow: 0 var(--rule-glow-offset) var(--rule-glow-blur)
+                var(--rule-glow-spread) var(--rule-glow);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* The header rule is ONE line drawn across the whole stage, rather than a
+     border on the left title plus a matching border on the first chart
+     section. Those two had to be kept in step by hand — the left panel's
+     8.9rem track against the right panel's 1.0 + 7.3 + 0.6 — and any engine
+     that rounded them differently split the rule in two. One element cannot
+     disagree with itself.
+     Offset by half its thickness so the sandwich straddles the 8.9rem
+     boundary instead of hanging below it. */
+  .stage::before {
+    top: calc(var(--header-rule-y) - var(--rule-thickness) / 2);
+  }
+
+  .stage {
+    /* ── WHY GRID TRACKS ON THIS PAGE ARE PX, NOT REM ──────────────────
+       WebKit does not apply this element's `zoom` when it resolves a
+       font-relative unit inside `grid-template-rows` / `-columns`, though it
+       does apply it to the very same value used as a `height` or a `width`.
+       A track written `8.9rem` therefore comes out 1/zoom too big in Safari —
+       measured 357.95px against Chrome's 209.95px at zoom 0.5866 — which
+       opened a 148px empty band under the header rule while the rule itself,
+       positioned with the identical value, stayed correct.
+
+       px is not subject to that conversion, so every grid track here is stated
+       in px via the frozen root size below. Only TRACKS need this; rem is
+       still correct for heights, widths, padding and type. */
+    --rem-px: 1rem;            /* grid tracks were px only to dodge a Safari zoom bug; no zoom now */
+    --u: calc(1rem / 23.59);   /* one pixel of the original 3024 x 1722 design */
+
+    --header-rule-y: calc(8.9 * var(--rem-px));   /* = .left-title height = right panel 1.0+7.3+0.6 */
+
+    /* Divider geometry — stated, not left to the engine. */
+    --rule-color: #f0ede6;
+    /* 10px so the rails land at a full 2px. Below that they round down to a
+       single device pixel under the stage's zoom, too thin to cover the
+       element's fractional height — which let a row of dashes leak out past
+       the bottom rail. */
+    --rule-thickness: calc(10 * var(--u));
+    /* 20% rail / 60% dashed / 20% rail. The rails are drawn over the dashed
+       layer, so the middle 60% is what remains uncovered. */
+    --rule-rail: calc(var(--rule-thickness) * 0.2);
+    --rule-dash: calc(10 * var(--u));   /* cream segment */
+    --rule-gap: calc(12 * var(--u));    /* dark segment between them */
+
+    /* Phosphor bleed. Cast from the whole rule rather than per-dash, matching
+       the reference: the glow is an even wash, not a dashed one. Horizontal
+       rules throw it downward, the vertical one throws it left. */
+    /* Warmed off the cream toward amber — blue pulled down further than red,
+       so it reads as a tint in the bloom rather than as a colour in its own
+       right — and dimmed a little. */
+    --rule-glow: rgba(242, 226, 194, 0.74);
+    --rule-glow-offset: calc(5 * var(--u));
+    --rule-glow-blur: calc(14 * var(--u));
+    --rule-glow-spread: -1px;
+
+    position: relative;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;   /* the visible height on phones, where 100vh includes the address bar */
+    margin: 0 auto;
+    display: grid;
+    /* Chart geometry, shared by both charts so their columns line up exactly.
+       Courier advances 0.6em; chart text is 1.1rem, so one character is
+       0.66rem; a star (letter-spacing -0.15em) advances 0.45em = 0.495rem. */
+    --chart-char: calc(0.66 * var(--rem-px));
+    --name-w:  calc(24 * var(--chart-char) + var(--rem-px));   /* 24 characters + the 1rem gap before the bar */
+    --bar-w:   calc(50 * 0.495 * var(--rem-px));               /* BAR_MAX = 50 stars */
+    --count-w: calc(4 * var(--chart-char));                    /* up to 4 digits */
+    --chart-w: calc(var(--name-w) + var(--bar-w) + var(--count-w) + 0.6 * var(--rem-px));
+    /* Right column just wide enough for the charts; the drawings take the rest. */
+    /* minmax(0, 1fr): the left column never grows past its share to fit its content */
+    grid-template-columns: minmax(0, 1fr) var(--rule-thickness) calc(var(--chart-w) + 1.6 * var(--rem-px));
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  /* ── SCROLLBARS ─────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 3px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #2e2e2e; border-radius: 2px; }
+
+  /* ── SEPARATOR ──────────────────────────────────────── */
+  /* The same sandwich turned on its side: rails down the left and right
+     edges, dashed stroke running between them. */
+  .sep-line {
+    width: 100%;
+    height: 100%;
+    /* Positioned so the leftward glow paints over the left panel's content
+       rather than behind its text. */
+    position: relative;
+    z-index: 2;
+    box-shadow: calc(var(--rule-glow-offset) * -1) 0 var(--rule-glow-blur)
+                var(--rule-glow-spread) var(--rule-glow);
+    background-image:
+      linear-gradient(var(--rule-color), var(--rule-color)),
+      linear-gradient(var(--rule-color), var(--rule-color)),
+      repeating-linear-gradient(to bottom,
+        var(--rule-color) 0 var(--rule-dash),
+        transparent var(--rule-dash) calc(var(--rule-dash) + var(--rule-gap)));
+    background-size:
+      var(--rule-rail) 100%,
+      var(--rule-rail) 100%,
+      100% 100%;
+    background-position: left top, right top, left top;
+    background-repeat: no-repeat;
+  }
+
+  /* ── LEFT PANEL ─────────────────────────────────────── */
+  .left-panel {
+    display: grid;
+    /* The top track IS the header rule's y. Stating it as the same variable the
+       rule is drawn from means the two cannot drift: whatever an engine resolves
+       --header-rule-y to, the rule and the content beneath it move together. */
+    grid-template-rows: var(--header-rule-y) 1fr auto auto;   /* title, drawings, selection note, explanation */
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .left-title {
+    padding: 1.0rem 1.6rem 2.4rem;
+    /* No border: the header rule is drawn once on .stage::before. The height is
+       the same variable the track and the rule use, so it is not a second number
+       to keep in step — it is there so the title is pinned to the start of its
+       track and cannot ride down if the track over-resolves (see .totals-row). */
+    height: var(--header-rule-y);
+    align-self: start;
+  }
+
+  /* Sized to keep the title on ONE line: .left-title's height is fixed so its
+     dashed rule lines up with the right panel's, and a second line would
+     overrun that rule rather than pushing it down. */
+  .left-title h1 {
+    font-size: 3.1rem;
+    font-weight: 600;
+    font-family: 'Inter', sans-serif;
+    color: #fff;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+
+  .pipeline-panel {
+    padding: 0.8rem 1.6rem;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .left-explanation {
+    position: relative;
+    padding: 0.8rem 1.6rem;
+    color: #fff;
+    font-size: 1.4rem;
+    line-height: 1.6;
+    font-weight: 500;
+    font-family: 'Inter', sans-serif;
+  }
+
+  /* ── RIGHT PANEL ────────────────────────────────────── */
+  .right-panel {
+    display: grid;
+    /* Same single source as the left panel. This track used to be 7.3rem, with
+       the remaining 1.6rem of the header split between the panel's top padding
+       and the first chart's top margin — three numbers that had to sum to the
+       left panel's one. They are now the one variable, and the two offsets they
+       carried moved inside .totals-row where they only affect its own content. */
+    /* prototype: the type chart takes only the height it needs, at the bottom (its divider
+       and title move down with it); the neighborhood chart gets the rest. */
+    grid-template-rows: var(--right-rule-y) 1fr auto;
+    height: 100%;
+    overflow: hidden;
+    /* No left padding: it inset the chart sections 0.2rem from the panel edge,
+       which left a gap between the chart divider and the centre divider. */
+    padding: 0 .2rem 0 0;
+    gap: 0;
+  }
+
+  /* ── TOTALS ROW ─────────────────────────────────────── */
+.totals-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 2rem;
+  font-family: 'Inter', sans-serif;
+  /* Top pad is the panel's old 1.0rem, bottom pad is 0.14rem + the first
+     chart's old 0.6rem margin, so the totals sit exactly where they did.
+     Height is stated rather than 100%, and the row is pinned to the START of
+     its track: if an engine resolves the header track taller than asked (Safari
+     does), a stretched row would carry the totals down with it. Pinned, they
+     stay put and only the band below is wrong. */
+  padding: 1.0rem 1.2rem 0.74rem 0;   /* prototype: was 8rem on the right */
+  height: var(--header-rule-y);
+  align-self: start;
+  }
+
+  .total-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .total-label {
+    color: #f0ede6;
+    font-size: max(9px, 0.68rem);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  #total-units {
+    color: #e24b4a;
+    font-size: 6rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+
+  .weekly-delta {
+    font-size: 0.85rem;
+    font-weight: 700;
+    padding-bottom: 0.6rem;
+  }
+  .weekly-delta.positive { color: #1d9e75; }
+  .weekly-delta.zero     { color: #3a3a38; }
+
+  /* CSV export — same style/size as the homicide page button. margin-right:auto
+     pushes it to the left of the totals row; align-self pins it to the bottom. */
+  #permit-csv {
+    margin-right: auto;
+    align-self: flex-end;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: calc(44 * var(--u));   /* 30px x (3024/2082) on the design canvas: the homicide button's size */
+    color: #5a7fa8;
+    border: 1px solid #f0ede6;
+    background: #1a1a1a;
+    cursor: pointer;
+  }
+
+  /* ── CHART SECTIONS ─────────────────────────────────── */
+  .chart-section {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding: 0.6rem 0;
+  }
+
+  /* Only the divider BETWEEN charts is drawn here. The rule above the first
+     chart is the stage's header rule, shared with the left panel — so the gap
+     that clears a rule is set here, on the second chart, rather than on every
+     chart. On the first chart it would have to be subtracted from the header
+     track again. */
+  .chart-section + .chart-section { position: relative; margin-top: 0.6rem; }
+
+  /* The explanation's box does not clip, so its rule can straddle the edge
+     like the header's does. */
+  .left-explanation::before { top: calc(var(--rule-thickness) / -2); }
+
+  /* A chart section clips its own overflow (the charts scroll inside it), so a
+     straddling rule would have its top rail cut off. Sit fully inside instead. */
+  .chart-section + .chart-section::before { top: 0; }
+
+  .chart-label {
+    color: #f0ede6;
+    font-size: 1.3rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding-bottom: 0.4rem;
+    flex-shrink: 0;
+    padding: 0 0 0 .5rem;
+  }
+
+  .chart-scroll {
+    overflow-y: auto;
+    overflow-x: hidden;
+    flex: 1;
+  }
+
+  /* Set by script only when the content actually overflows: fades the last
+     rows out instead of shearing one through the middle, so the boundary
+     reads as "there is more below" rather than as a clip. */
+  .chart-scroll.is-scrollable {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent 100%);
+  }
+
+  /* The rows live in a shrink-to-fit block that is centered in the panel; the
+     rows inside stay left-aligned to each other so the name-end / bar-start
+     line up across every row. */
+  .chart-rows {
+    width: max-content;
+    margin: 0 auto;
+  }
+
+    .n-bar-cell {
+    overflow: hidden;
+    white-space: nowrap;
+    }
+
+    .n-bar-empty {
+    color: #2e2e2e;
+    letter-spacing: -0.15em;
+    font-size: 1.1rem;
+    }
+
+  /* ── NEIGHBORHOOD CHART ─────────────────────────────── */
+  .n-row {
+  display: grid;
+  /* px, not 28ch / 4rem — see the note on .stage. 1ch is 0.6em of Courier at
+     the inherited 1rem, so 28ch is 28 x 0.6 root-ems. */
+  grid-template-columns: var(--name-w) var(--bar-w) var(--count-w);   /* shared by both charts */
+  gap: 0.3rem;
+  align-items: baseline;
+  padding: 0.1rem 0 0 0;
+  white-space: nowrap;
+  }
+
+  .n-name {
+    color: #f0ede6;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 1.1rem;
+    text-align: right;
+    padding-right: 1rem; 
+  }
+
+  .n-bar  { color: #e24b4a; letter-spacing: -0.15em; font-size: 1.1rem; overflow: hidden; }
+  .n-count { color: #f0ede6; font-size: 1.1rem; text-align: left; }
+
+  /* collapsed single-unit row */
+  .n-collapse-trigger {
+    color: #f0ede6;
+    cursor: pointer;
+    font-size: 0.85rem;
+    border-bottom: 1px dashed #4a4a44;
+    display: inline;
+  }
+  .n-collapse-trigger:hover { color: #c0bdb5; }
+
+  .n-collapse-drawer {
+    display: none;
+    padding: 0.2rem 0 0.3rem 0.8rem;
+    color: #4a4840;
+    font-size: max(9px, 0.75rem);
+    line-height: 1.8;
+    border-left: 1px solid #252525;
+  }
+  .n-collapse-drawer.open { display: block; }
+  .n-collapse-drawer span { display: inline-block; margin-right: 0.8rem; }
+
+  /* ── UNIT TYPE CHART ────────────────────────────────── */
+  .t-row {
+  display: grid;
+  /* px, not 28ch / 4rem — see the note on .stage. 1ch is 0.6em of Courier at
+     the inherited 1rem, so 28ch is 28 x 0.6 root-ems. */
+  grid-template-columns: var(--name-w) var(--bar-w) var(--count-w);   /* shared by both charts */
+  gap: 0.3rem;
+  align-items: baseline;
+  padding: 0.1rem 0 0 0;
+  white-space: nowrap;
+  }
+
+  .t-label { color: #f0ede6; font-size: 1.1rem; overflow: hidden; 
+             text-align: right;
+             padding-right: 1rem;}
+  .t-bar   { color: #1d9e75; letter-spacing: -0.15em; font-size: 1.1rem; overflow: hidden; }
+  .t-count { color: #f0ede6; font-size: 1.1rem; text-align: left;}
+
+  /* ══ PIPELINE DIAGRAM ════════════════════════════════
+     Grammar: each rule is one contiguous inverted "condition band"
+     (operand / operator chip / operand butted edge to edge, no gaps),
+     followed by a fixed-width outcome column so consequences align
+     vertically down the diagram, then the live count badge.
+
+     Operator color encodes the KIND of test; outcome color encodes what
+     happens to the permit. The two scales are deliberately independent.
+     ═════════════════════════════════════════════════════ */
+  .flow {
+    --band-h: 1.85rem;        /* height of a condition band */
+    --operand-size: 0.98rem;
+    --op-size: 0.62rem;       /* operator chip is demoted, not equal */
+    /* Absolute, not a percentage: percentage padding resolves against the
+       containing block's WIDTH, which would blow the chip out of the band. */
+    --swatch-h: 0.4rem;       /* colored fill in the chip's lower portion */
+    --lhs-w: 10.4rem;         /* subject + operator; fixed, so values column.
+                                 mirrored by LHS_W in the frontmatter */
+    /* Both feed grid-template-columns, so both are px — see the note on .stage.
+       --outcome-w is measured from the data and set inline on this element
+       (see flowVars); the value below is only a fallback. */
+    --outcome-w: calc(15.4 * var(--rem-px));
+    --badge-w: calc(3.4 * var(--rem-px));
+
+    /* operator scale — the kind of test applied */
+    --op-in:   #6db86d;
+    --op-like: #e8c547;
+    --op-eq:   #5aa9e6;
+    --op-is:   #5aa9e6;
+    --op-gt:   #e0875a;
+
+    /* outcome scale — what happens to the permit */
+    --res-null:     #e24b4a;
+    --res-exclude:  #e24b4a;
+    --res-classify: #1d9e75;
+    --res-enrich:   #378add;
+    --res-dedup:    #7f77dd;
+    --res-pending:  #3f3f3a;
+
+    width: 100%;
+  }
+
+  /* ── TERMINALS (Permit / Complete) ───────────────────── */
+  .terminal {
+    font-family: 'Inter', sans-serif;
+    font-weight: 700;
+    font-size: 1.05rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #1a1a1a;
+    background: #f0ede6;
+    display: inline-block;
+    padding: 0.14rem 0.7rem;
+    margin: 0.3rem 0;
+  }
+
+  /* ── CTE SECTION ─────────────────────────────────────── */
+  .cte { display: block; }
+
+  .cte-head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    width: 100%;
+    padding: 0.5rem 0 0.28rem;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid #2e2e2e;
+    color: #5a7fa8;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: max(9px, 0.8rem);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-align: left;
+    cursor: pointer;
+  }
+  .cte-head:hover { color: #7fa3cc; border-bottom-color: #44546a; }
+
+  .cte-caret {
+    display: inline-block;
+    font-size: max(9px, 0.7rem);
+    transition: transform 0.12s ease;
+  }
+  .cte-head[aria-expanded="false"] .cte-caret { transform: rotate(-90deg); }
+
+  .cte-name { font-weight: 700; }
+  .cte-note { color: #4a5a6a; letter-spacing: 0.08em; }
+
+  .cte-body { padding: 0.3rem 0 0.5rem; }
+  .cte-body[hidden] { display: none; }
+
+  /* ── RULE ROW ────────────────────────────────────────── */
+  /* Fixed outcome/badge tracks (not max-content) so every row's outcome
+     block starts at the same x, which is what makes the column read. */
+  .rule {
+    display: grid;
+    grid-template-columns: 1fr var(--outcome-w) var(--badge-w);
+    grid-template-areas: 'cond outcome badge' 'drawer drawer drawer';
+    align-items: center;
+    column-gap: 0.5rem;
+    margin-bottom: 0.16rem;
+  }
+
+  /* ── CONDITION BAND ──────────────────────────────────── */
+  /* inline-flex with no gap: the operand boxes and the operator chip butt
+     directly against each other, so the band is solid edge to edge. */
+  /* Shrink-to-fit: value boxes are trimmed to their own text, so the band's
+     right edge is ragged. Only the left edges are held in column — by .lhs. */
+  .cond {
+    grid-area: cond;
+    display: flex;
+    align-items: stretch;
+    justify-self: start;
+    width: max-content;
+    max-width: 100%;
+    min-width: 0;
+    height: var(--band-h);
+  }
+
+  /* AND-group members are indented so the `&&` label can outdent past them
+     and anchor the group's top-left corner. Indenting only .cond — not the
+     row — keeps the outcome and badge tracks aligned with the flat rows. */
+  /* A group is enclosed rather than indented: each member draws the dashed
+     side edges, and the first/last members close the top and bottom. The dark
+     gap left between members reads as the divider rule. */
+  /* Drawn as an overlay rather than as borders on .cond itself. A real border
+     occupies layout, and compensating for it with a negative margin cannot be
+     exact: Chrome snaps border widths to whole device pixels under the stage's
+     zoom, so a 2px border can render as 1 and the compensation over-corrects,
+     dragging grouped rows off the operator column. An absolutely positioned
+     overlay costs no layout at all, so the columns simply hold. */
+  .rule-grouped .cond { position: relative; }
+  .rule-grouped .cond::after {
+    content: '';
+    position: absolute;
+    left: -4px;
+    right: -4px;
+    top: 0;
+    bottom: 0;
+    border-left: 2px dashed #f0ede6;
+    border-right: 2px dashed #f0ede6;
+    pointer-events: none;
+  }
+  .rule-grouped.group-first .cond::after { border-top: 2px dashed #f0ede6; }
+  .rule-grouped.group-last  .cond::after { border-bottom: 2px dashed #f0ede6; }
+
+  /* ── SUBJECT + OPERATOR ──────────────────────────────── */
+  /* Fixed width: the subject takes what it needs and the operator chip
+     stretches across the remainder, so its swatch bridges the gap and every
+     value starts on the same column. min-width keeps a long subject/operator
+     pair from clipping — such a row pushes its value right rather than
+     truncating, which shows up rather than hiding. */
+  .lhs {
+    display: flex;
+    align-items: stretch;
+    flex: 0 0 var(--lhs-w);
+    width: var(--lhs-w);
+    min-width: max-content;
+  }
+
+  /* Fixed-width subject box with its text pushed right, so it sits flush
+     against the operator and every operator's text starts on one x. */
+  .operand-subject {
+    flex: 0 0 auto;
+    width: var(--subject-w);
+    justify-content: flex-end;
+  }
+
+  /* Every value box runs out to the same edge — the widest value's, which is
+     the leftmost edge that still fits them all. */
+  .operand-value { flex: 0 0 auto; width: var(--value-w); }
+
+  .operand {
+    display: flex;
+    align-items: center;
+    background: #f0ede6;
+    color: #1a1a1a;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: var(--operand-size);
+    font-weight: 700;
+    padding: 0 0.42rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border: 0;
+  }
+
+  /* ── OPERATOR CHIP ───────────────────────────────────── */
+  /* Sits flush in the seam. Text is smaller and bottom-aligned — demoted
+     relative to the operands — and the tone color fills the lower portion. */
+  .op {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    background: #1a1a1a;
+    color: #f0ede6;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: max(9px, var(--op-size));
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    padding: 0 0.34rem calc(var(--swatch-h) + 0.12rem);
+    white-space: nowrap;
+    line-height: 1;
+    /* Grows into the gap; the text stays pinned left, immediately after the
+       subject, while the swatch below spans the whole stretched width. */
+    flex: 1 1 auto;
+    justify-content: flex-start;
+  }
+
+  .op::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--swatch-h);
+    background: var(--swatch);
+  }
+
+  .op-in   { --swatch: var(--op-in); }
+  .op-like { --swatch: var(--op-like); }
+  .op-eq   { --swatch: var(--op-eq); }
+  .op-is   { --swatch: var(--op-is); }
+  .op-gt   { --swatch: var(--op-gt); }
+
+  /* ── DRAWER TRIGGER ──────────────────────────────────── */
+  .operand-drawer { cursor: pointer; gap: 0.3rem; }
+  .operand-drawer:hover { background: #fff; }
+  .operand-caret { font-size: max(9px, 0.72rem); color: #5a7fa8; }
+  .operand-drawer[aria-expanded="true"] .operand-caret { transform: rotate(180deg); }
+
+  .drawer {
+    grid-area: drawer;
+    display: none;
+    padding: 0.28rem 0 0.4rem 0.5rem;
+    margin-bottom: 0.2rem;
+    border-left: 2px solid #2e2e2e;
+    color: #6a675e;
+    font-size: max(9px, 0.7rem);
+    line-height: 1.7;
+  }
+  .drawer.open { display: block; }
+  .drawer span { display: inline-block; margin-right: 0.7rem; }
+
+  /* ── OUTCOME BLOCK ───────────────────────────────────── */
+  /* Every result box fills the column, whose width is the widest result's text
+     (see outcomeWidth) — so all result boxes end on that text's right edge,
+     and all result text starts on the column's left edge. */
+  .outcome {
+    grid-area: outcome;
+    display: flex;
+    align-items: center;
+    height: var(--band-h);
+    padding: 0 0.4rem;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: max(9px, 0.8rem);
+    font-weight: 700;
+    color: #1a1a1a;
+    white-space: nowrap;
+  }
+
+  .outcome-null     { background: var(--res-null); }
+  .outcome-exclude  { background: var(--res-exclude); }
+  .outcome-classify { background: var(--res-classify); }
+  .outcome-enrich   { background: var(--res-enrich); }
+  .outcome-dedup    { background: var(--res-dedup); }
+
+  /* pending = the clause continues into the next row, so it is a marker
+     rather than a filled outcome. */
+  .outcome-pending {
+    background: none;
+    color: var(--res-pending);
+    font-weight: 400;
+  }
+
+  /* ── AND LABEL ───────────────────────────────────────── */
+  /* One label per group, not one per join: it names the group rather than
+     joining a pair. It sits directly above the enclosure — deliberately not
+     overlapping it, so the dashed edge stays unbroken beneath the label. */
+  .and-mark {
+    display: inline-block;
+    background: #f0ede6;
+    color: #1a1a1a;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 1.15rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    line-height: 1;
+    padding: 0.2rem 0.34rem 0.22rem;
+    margin: 0.42rem 0 0;
+  }
+
+  /* A clause label is a whole phrase rather than a two-character operator, so
+     it takes the statements' own text size instead of the `&&` display size. */
+  .clause-mark {
+    font-size: var(--operand-size);
+    letter-spacing: 0.04em;
+  }
+
+
+  /* ── COUNT BADGE ─────────────────────────────────────── */
+  .badge {
+    grid-area: badge;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    height: var(--band-h);
+    padding: 0 0.22rem;
+    background: #1a3060;
+    color: #5aa9e6;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: max(9px, 0.72rem);
+    font-weight: 700;
+    white-space: nowrap;
+    visibility: hidden;
+  }
+  .badge.loaded { visibility: visible; }
+  .badge.zero   { color: #2a3a50; background: #111820; }
+  /* ── LAST UPDATED ───────────────────────────────────── */
+  .last-updated {
+    position: absolute;
+    bottom: 0.8rem;
+    right: 1.2rem;
+    color: #5a7fa8;
+    font-size: max(9px, 0.75rem);
+    font-family: 'Inter', sans-serif;
+    letter-spacing: 0.08em;
+    z-index: 10;
+  }
+
+  /* ── Massing prototype ── */
+  /* White from the top of the page down to the explanation; title in black. */
+  /* The drawings panel runs up behind the title row; the title and the SQL button float
+     over it with no background, so drawings scrolling up show through. Explicit rows, since
+     two items now share the top of the grid. */
+  .left-title { background: transparent; grid-row: 1; grid-column: 1; z-index: 3; pointer-events: none; }
+  /* Title row: the title, then both buttons centered in the gap between its end and the
+     center divider, each exactly as tall as the title line. */
+  .left-title { display: flex; align-items: flex-start; --title-h: calc(3.1rem * 1.2); }
+  .left-title h1 { line-height: 1.2; height: var(--title-h); }
+  /* Narrower windows: the buttons wrap under the title instead of running into it, and the
+     row grows. The drawings start under the row's real height (--left-head-h, set from it
+     by a ResizeObserver below); on a wide window that is the same as the header rule. */
+  .left-title { height: auto; min-height: var(--header-rule-y); flex-wrap: wrap; row-gap: 0.6rem; }
+  /* As the window narrows, the title wraps onto a second line first; only when it can't get narrower
+     (about 13 characters a line) do the buttons drop below it. */
+  .left-title h1 { white-space: normal; height: auto; min-height: var(--title-h); flex: 1 1 0; min-width: 7em; }
+  .left-title .massing-bar { flex: 0 0 auto; min-width: auto; }   /* (beats .massing-bar further down) */
+  .pipeline-panel { grid-row: 1 / 3; grid-column: 1; }   /* runs under the title only */
+  .selection-note { grid-row: 3; grid-column: 1; }
+  .left-explanation { grid-row: 4; grid-column: 1; }
+  .left-title h1 { color: #111; }
+  .left-explanation { background: white; color: #111; font-size: 1.15rem; }   /* smaller type: a few lines */
+  .left-explanation span { color: #111 !important; }
+  .left-explanation::before { display: none; }   /* no rule above the explanation */
+  /* The right header rule sits just under the top band (title row), not at the old 8.9rem. */
+  .stage { --right-rule-y: calc((1.0 + 3.1 * 1.2 + 0.9) * var(--rem-px)); }
+  .stage::before { top: calc(var(--right-rule-y) - var(--rule-thickness) / 2); }
+  .totals-row { height: var(--right-rule-y); padding-bottom: 0; }
+  .stage::before {                                 /* header rule only over the right panel */
+    left: calc(100% - var(--chart-w) - 1.6 * var(--rem-px) - var(--rule-thickness));
+  }
+  .left-panel { background: white; }
+
+  /* SQL logic diagram in light mode (it now sits on the white sheet): the dark-mode chips
+     are inverted (cream on dark becomes dark on cream); the colored swatches and
+     outcomes keep their colors. */
+  .left-panel .terminal,
+  .left-panel .operand,
+  .left-panel .and-mark { background: #1a1a1a; color: #f0ede6; }
+  .left-panel .op { background: #f0ede6; color: #1a1a1a; }
+  .left-panel .operand-drawer:hover { background: #333; }
+  .left-panel .cte-head { border-bottom-color: #d8d6cf; }
+  .left-panel .cte-head:hover { color: #3a5f88; border-bottom-color: #9aaabb; }
+  .left-panel .cte-note { color: #8a96a2; }
+  .left-panel .rule-grouped .cond::after { border-left-color: #1a1a1a; border-right-color: #1a1a1a; }
+  .left-panel .rule-grouped.group-first .cond::after { border-top-color: #1a1a1a; }
+  .left-panel .rule-grouped.group-last .cond::after { border-bottom-color: #1a1a1a; }
+  .left-panel .drawer { border-left-color: #d8d6cf; }
+  .left-panel .badge { background: #dbe8f6; color: #1d5a99; }
+  .left-panel .badge.zero { background: #f0f3f6; color: #9aaabb; }
+
+  /* Click boxes: a faint outline on hover, a solid one when selected. */
+  .drawing-box {
+    padding: 0; margin: 0; background: none; cursor: pointer;
+    border: 1px solid transparent; border-radius: 2px; line-height: 0;
+  }
+  .drawing-box:hover { border-color: #c9c7d6; }
+  .drawing-box.is-selected { border-color: #6461AB; }
+  .drawing-box.is-hidden { display: none; }
+  .massing-grid.is-single .drawing-box,
+  .massing-grid.is-single .drawing-box:hover { border-color: transparent; }   /* no hitbox on a lone drawing */
+  /* --s is the shared drawing scale, set on the grid (0.75 normally, larger when a filter
+     leaves few drawings). The crop hides the SVG's own small title band. */
+  .massing-grid { --s: 0.75; }
+  .drawing-box { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+  .drawing-crop {
+    display: block; overflow: hidden;
+    width: calc(var(--w) * var(--s) * var(--u));
+    height: calc((var(--h) - var(--band)) * var(--s) * var(--u));
+  }
+  .drawing-crop img {
+    width: calc(var(--w) * var(--s) * var(--u)); height: auto;
+    margin-top: calc(var(--band) * var(--s) * -1 * var(--u));
+  }
+  /* Permit information in Swiss style: one grotesk (Helvetica Neue), flush left, hierarchy
+     by weight and size only; black text, red kept as the single accent (the unit count). */
+  .drawing-cap {
+    display: flex; flex-direction: column; padding: calc(4 * var(--u)) calc(6 * var(--u)) 0; line-height: 1.15;
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #111;
+    max-width: calc(var(--w) * var(--s) * var(--u)); min-width: 12rem;
+  }
+  .cap-title { font-size: 1.0rem; font-weight: 700; letter-spacing: -0.01em; }
+  .cap-sub { font-size: max(9px, 0.78rem); font-weight: 400; color: #555; }
+  .cap-sub:last-child { color: #C8372D; font-weight: 700; }   /* the unit count */
+  /* With a filter on, the remaining drawings sit centered in the panel. */
+  .massing-grid.is-single { overflow: hidden; }   /* one drawing: sized to fit, never scrolls */
+  .massing-grid.is-filtered { justify-content: center; align-content: center; align-items: center; }
+  /* Back: same look as the home page lightbox's "Exit" (cream, blue uppercase Inter, raised
+     edge). Shown while a drawing or filter is selected; returns to all drawings. */
+  .page-btn {
+    background: #f0ede6; color: #5a7fa8;
+    height: var(--title-h); padding: 0 0.9rem;   /* as tall as the title line */
+    font-family: 'Inter', sans-serif; font-weight: 500; font-size: 1.0rem;
+    letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+    border: 2px outset #d8d5cc; cursor: pointer; pointer-events: auto;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+  .page-btn:hover { background: #5a7fa8; color: #f0ede6; }
+  a.home-btn { display: inline-flex; align-items: center; text-decoration: none; }   /* the link back to the homepage, as a fourth button */
+  /* Back is always there; with nothing selected it is faint and does nothing. */
+  /* On the white side the buttons flip: dark grey (as dark as the cream is light), light text. */
+  .left-title .page-btn { background: #2b2a27; color: #f0ede6; border-color: #4a4944; }
+  .left-title .page-btn:hover { background: #5a7fa8; color: #f0ede6; }
+  .page-btn:disabled, .page-btn:disabled:hover { opacity: 0.3; cursor: default; background: #2b2a27; color: #f0ede6; }
+  .left-explanation.is-hidden { display: none; }
+  /* Units-by-type: the last row ends just above the "Last updated" stamp (bottom 0.8rem
+     + its line), so the section carries that much space under its rows. */
+  #type-chart { padding-bottom: 2.0rem; }
+  .selection-title[hidden] { display: none; }
+  .selection-note {
+    background: white; color: #111; padding: 0.6rem 1.6rem 1.0rem;   /* bottom room for the rule below */
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 1.15rem; line-height: 1.45;
+  }
+  .selection-note[hidden] { display: none; }
+  .selection-title { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #111; }
+  .selection-title .sel-crumbs { font-size: 1.75rem; font-weight: 500; margin-bottom: 0.5rem; }
+  .selection-title .sel-crumbs .sep { font-weight: 300; margin: 0 0.6rem; }
+  .selection-title .sel-crumbs .here { font-weight: 700; color: #C8372D; }
+  .selection-title .sel-grid { display: grid; grid-template-columns: auto auto; justify-content: start; column-gap: 0.45em;
+    font-size: 2.3rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }
+  .selection-title .sel-grid .num { color: #C8372D; }
+  .selection-note p { margin: 0.2rem 0 0; color: #444; }
+  .selection-title .hood-name { color: #C8372D; }
+  .selection-note p[hidden], .selection-detail[hidden] { display: none; }
+  /* A clicked drawing's permits: a plain Swiss table, hairline rules, figures right-aligned. */
+  /* Fixed layout: the columns share the panel's width and long text wraps, so the table
+     can never push the panel wider than the divider. */
+  .selection-note { min-width: 0; overflow: hidden; }
+  .permit-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.82rem; line-height: 1.3; }
+  .permit-table td { overflow-wrap: anywhere; }
+  .permit-table th {
+    text-align: left; font-weight: 700; font-size: 0.82rem; letter-spacing: -0.01em;
+    color: #111; border-bottom: 2px solid #111; padding: 0 0.8rem 0.3rem 0; white-space: nowrap;
+  }
+  .permit-table td { border-bottom: 1px solid #ddd; padding: 0.3rem 0.8rem 0.3rem 0; vertical-align: top; color: #111; }
+
+  /* vertical separators, like a real table row: a hairline between columns, the text kept off it */
+  .permit-table th, .permit-table td { padding-left: 0.6rem; padding-right: 0.6rem; }
+  .permit-table th + th, .permit-table td + td { border-left: 1px solid #ddd; }
+  .permit-table th:first-child, .permit-table td:first-child { padding-left: 0; }
+  .permit-table th.num { text-align: right; }
+  .permit-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .permit-table .dofw { color: #444; }   /* the full description, as many lines as it needs */
+  .drawing-logic { margin-top: 0.6rem; font-size: 0.95rem; line-height: 1.4; color: #444; }
+  .drawing-logic b { color: #111; display: block; margin-bottom: 0.3rem; }
+  /* Accuracy scale: five flat outlined bars, most to least accurate; only the method that
+     drew this building is filled solid. Names sit centered under each bar. */
+  .accuracy { display: grid; grid-template-columns: repeat(5, 1fr); column-gap: 0; margin-bottom: 0.6rem; font-size: max(9px, 0.72rem); line-height: 1.2; }
+  .acc-step { grid-row: 1; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.3rem; color: #555; }   /* name centered under its bar */
+  .acc-step i { align-self: stretch; }   /* the bar itself still spans the full step */
+  /* Taller bars; the two ends carry "Most / Least accurate" inside them. */
+  .acc-step i {
+    display: flex; align-items: center; height: 1.8rem; padding: 0 0.5rem; box-sizing: border-box;
+    border: 1.5px solid #111; background: white; position: relative;
+    font-style: normal; font-weight: 400; color: #555; white-space: nowrap;
+  }
+  .acc-step i.acc-end-r { justify-content: flex-end; }
+  .acc-step.is-used i { color: white; }   /* end label stays readable on the red bar */
+  .acc-step + .acc-step i { margin-left: -1.5px; }   /* bars touch: neighbors share one border line */
+  .acc-step.is-used { color: #111; font-weight: 700; }
+  .acc-step.is-used i { background: #C8372D; border-color: #C8372D; z-index: 1; }   /* only the bar turns red */
+  .massing-empty { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #6b6785; font-size: 1rem; padding: 1rem; }
+  .n-row[data-hood], .t-row[data-bucket], .n-collapse-drawer span[data-hood] {
+    cursor: pointer; outline: 1px solid transparent; outline-offset: 1px;
+  }
+  .n-row[data-hood]:hover, .t-row[data-bucket]:hover, .n-collapse-drawer span[data-hood]:hover { outline-color: #4a4a44; }
+  .n-row.is-selected, .t-row.is-selected, .n-collapse-drawer span.is-selected { outline-color: #f0ede6; }
+  /* The drawings' white runs edge to edge between the rules and the divider:
+     no panel padding while they show. The SQL view keeps its own padding. */
+  .pipeline-panel { padding: 0; position: relative; overflow: hidden; }
+  .pipeline-panel > .flow { padding: calc(var(--left-head-h, var(--header-rule-y)) + 0.8rem) 1.6rem 0.8rem; height: 100%; overflow-y: auto; }
+  /* Header block on the right, in the page's new language: the CSV control is a page button
+     (same look and height as Back / Show SQL logic, top-aligned with the title row); the
+     totals use the same grotesk, small uppercase labels over bold figures. */
+  .totals-row { --title-h: calc(3.1rem * 1.2); align-items: flex-start; gap: 1.1rem; padding-right: 1.2rem; }
+  .totals-row #permit-csv {
+    margin-right: auto; margin-left: 1rem; align-self: flex-start;
+    font-family: 'Inter', sans-serif; font-weight: 500; letter-spacing: 0.08em;
+    font-size: 1.0rem; border: 2px outset #d8d5cc; background: #f0ede6; color: #5a7fa8;
+  }
+  .totals-row #permit-csv:hover { background: #5a7fa8; color: #f0ede6; }
+  /* One band across the whole top row: every item is exactly the title line's height
+     (--title-h) and top-aligned with it. Each total is a label beside its figure; the figure's
+     digits fill the band (Helvetica digits are ~0.72em tall, so font-size = band / 0.72, and
+     the line box is cropped to the digits). */
+  .total-block { flex-direction: row; align-items: flex-start; gap: 0.7rem; height: var(--title-h); align-self: flex-start; }
+  .total-label {
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: max(9px, 0.8rem); font-weight: 500;
+    color: #f0ede6; line-height: 1.2; width: 4.6rem; text-align: right;
+    letter-spacing: 0.1em; white-space: normal;   /* two short lines: "PAST 7 / DAYS" */
+  }
+  .total-block:has(#total-units) .total-label { width: max-content; }   /* as wide as PERMITTED, so all three lines end together */
+  /* both figures sit the same visible distance from their labels; the "+" has more blank space on its left
+     than the "1", so the past-7-days figure gets 0.035em more (measured on screen: 24px gaps at 1440 wide) */
+  #total-units { margin-left: 1rem; }
+  .weekly-delta { margin-left: calc(1rem + 0.035em); }
+  #total-units, .weekly-delta {
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-weight: 700;
+    font-size: calc(var(--title-h) / 0.72); letter-spacing: -0.03em;
+    height: var(--title-h); line-height: var(--title-h);
+    display: flex; align-items: center; overflow: visible; padding-bottom: 0; white-space: nowrap;
+  }
+  /* Past 7 days is clickable: it filters the drawings to the permits issued in that window. */
+  .weekly-delta { cursor: pointer; outline: 1px solid transparent; outline-offset: 2px; }
+  .weekly-delta:hover { outline-color: #4a4a44; }
+  .weekly-delta.is-selected { outline-color: #f0ede6; }
+  /* Legend: the two building colors (roof over wall, as drawn), just under the buttons,
+     on 90% white so drawings scrolling beneath stay faintly visible. */
+  .massing-btns { position: relative; display: flex; gap: 0.7rem; }
+  .massing-legend {
+    position: absolute; left: 0; top: calc(100% + 0.5rem); pointer-events: none;
+    display: flex; gap: 1.1rem; background: rgba(255, 255, 255, 0.9); padding: 0.35rem 0.6rem 0.35rem 0;
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: max(9px, 0.78rem); color: #111;
+  }
+  .massing-legend span { display: flex; align-items: center; gap: 0.4rem; }
+  .massing-legend i { width: 0.8rem; height: 0.8rem; background: linear-gradient(var(--roof) 50%, var(--wall) 50%); }
+  .massing-legend.sql-hidden { display: none; }
+  /* map only: a cluster outline (the map's 10% red fill and thin dark edge) with its red unit tag */
+  .massing-legend .legend-cluster i { position: relative; background: rgba(200, 55, 45, 0.1); border: 1px solid #2b2a27; }
+  .massing-legend .legend-cluster i::after { content: ''; position: absolute; right: -0.3rem; top: -0.3rem; width: 0.4rem; height: 0.4rem; background: #C8372D; }
+  body:not(.map-mode) .legend-cluster { display: none; }
+  .massing-bar { flex: 1; min-width: 0; display: flex; justify-content: center; gap: 0.7rem; }
+  .massing-grid {
+    background: white; display: flex; flex-wrap: wrap; align-items: flex-end;
+    align-content: flex-start;   /* a short filtered list stays at the top, not the bottom */
+    gap: calc(6 * var(--u)); padding: calc(var(--left-head-h, var(--header-rule-y)) + 8 * var(--u)) calc(8 * var(--u)) calc(8 * var(--u)); overflow-y: auto; height: 100%;   /* starts under the title */
+  }
+  .massing-grid img { display: block; }
+  .sql-hidden { display: none; }
+  .sql-shown + * {}
+  /* the map runs under the title row, like the drawings; it is told the title's height to keep clear of it */
+  .city-map { position: absolute; left: 0; right: 0; top: 0; bottom: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+  /* hidden, not removed: a display:none frame keeps a stale size in Safari when shown again (the map came back
+     shrunk into the top-left), so the frame stays laid out at the panel's size and is only made invisible */
+  .city-map.sql-hidden { display: block; visibility: hidden; pointer-events: none; }
+  /* Map mode: only neighborhoods with a cluster can be picked; the type rows and "past 7 days" don't apply */
+  body.map-mode .t-row, body.map-mode #weekly-delta { opacity: 0.3; pointer-events: none; }
+  body.map-mode .n-row.no-cluster, body.map-mode .n-collapse-drawer span.no-cluster { opacity: 0.45; }
+  /* SQL view: the right panel's filters don't apply (they would filter the hidden drawings) */
+  body.sql-mode .n-row, body.sql-mode .t-row, body.sql-mode #weekly-delta { opacity: 0.3; pointer-events: none; }
+  /* a row that would leave no drawings with the current selection (e.g. a type the selected neighborhood has none of) */
+  .is-empty { opacity: 0.3; pointer-events: none; }
+  .page-btn:disabled { pointer-events: none; }
+
+  /* ── NARROW WINDOWS: the panels stack ─────────────────────────────
+     Below 1150px there isn't room for the drawings beside the charts, so the stats panel
+     moves under the drawings and the page scrolls. The drawings keep a window-high panel
+     (they scroll inside it, and a single selected drawing still fills it). */
+  .right-panel::before { display: none; }
+  @media (max-width: 1150px) {
+    .stage { display: block; height: auto; }
+    .stage::before { display: none; }          /* the header rule over the right column */
+    .sep-line { display: none; }
+    .left-panel { height: 100vh; height: 100dvh; }
+    .right-panel { position: relative; height: auto; overflow: visible; padding-top: var(--rule-thickness); }
+    .right-panel::before { display: block; top: 0; }   /* the divider, now across the top */
+    .chart-section { overflow: visible; }
+    #neighborhood-chart { max-height: 60vh; overflow-y: auto; }   /* the long list scrolls in a box, as on desktop */
+  }
+  /* Phones: the neighborhood names get a shorter column and the bars the rest of the width. */
+  @media (max-width: 600px) {
+    .stage { --name-w: calc(14 * var(--chart-char) + var(--rem-px)); --bar-w: calc(100vw - var(--name-w) - var(--count-w) - 2.4 * var(--rem-px)); }
+    .totals-row { flex-wrap: wrap; height: auto; row-gap: 0.6rem; column-gap: 1.6rem; padding: 1rem; }
+    .totals-row .total-block { flex: 0 0 auto; }
+    .totals-row { --title-h: 2.6rem; }   /* smaller figures so the two totals fit side by side */
+    /* The title at a size where its longest word ("Year-to-Date") fits the screen. */
+    .left-title h1 { font-size: 2.2rem; }
+  }
+  /* ── PHONES, UPRIGHT: one screen, no page scroll ──────────────────
+     Top 2/3: the drawings (or the map), scrolling inside their panel.
+     Bottom 1/3: the totals, then the two charts stacked, each scrolling on its own.
+     The charts snap to whole rows (scroll-snap), so a flick steps through them line by
+     line, like a dropdown, rather than gliding; overscroll-behavior keeps a chart's
+     scroll from carrying on into the page. */
+  @media (max-width: 600px) {
+    .stage {
+      display: grid; height: 100dvh; overflow: hidden;
+      grid-template-columns: 100%;
+      grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
+    }
+    .left-panel { height: 100%; }
+    /* bottom padding: room for the "Last updated" line, which is pinned to the screen's bottom edge */
+    .right-panel { height: 100%; overflow: hidden; display: flex; flex-direction: column; padding-bottom: 1.6rem; }
+    .totals-row {
+      flex: none; flex-wrap: nowrap; align-items: center; height: auto;
+      padding: 0.5rem 1rem; gap: 1rem; --title-h: 2rem;
+    }
+    .chart-section { flex: 1 1 0; min-height: 0; overflow: hidden; padding: 0.3rem 0; }
+    .chart-section + .chart-section { margin-top: 0; }
+    #neighborhood-chart { max-height: none; }
+  }
+  /* ── PHONES, EITHER WAY UP (upright, or sideways: short and wide) ──
+     Row-by-row chart scrolling, a clicked building as one scrolling column, and the permit
+     table as cards. (The row-stepping script, rowStepCharts, uses the same two conditions.) */
+  @media (max-width: 600px), (max-width: 1150px) and (max-height: 500px) and (orientation: landscape) {
+    .chart-scroll { scroll-snap-type: y mandatory; overscroll-behavior: contain; }
+    .n-row, .t-row { scroll-snap-align: start; }
+
+    /* Drawings never wider than their panel. A drawing wider than the panel shrinks to the
+       panel's width; its height follows from its own proportions (aspect-ratio), and the
+       crop of the SVG's title band is restated as a share of the width so it shrinks too
+       (a % margin is measured against the box's width). Narrow drawings keep their size. */
+    .drawing-box { max-width: 100%; }
+    .drawing-crop {
+      max-width: 100%; height: auto;
+      aspect-ratio: var(--w) / calc(var(--h) - var(--band));
+    }
+    .drawing-crop img { width: 100%; margin-top: calc(-100% * var(--band) / var(--w)); }
+
+    /* A clicked building: the top area becomes one scrolling column; the drawing at full
+       width, then its permits, then "How it was drawn". (:has = "while the permit details
+       are showing".) The drawing grid stops scrolling on its own so only the panel scrolls. */
+    .left-panel:has(#selection-detail:not([hidden])) { overflow-y: auto; grid-template-rows: auto auto auto auto; }
+    .left-panel:has(#selection-detail:not([hidden])) .pipeline-panel,
+    .left-panel:has(#selection-detail:not([hidden])) .massing-grid,
+    .left-panel:has(#selection-detail:not([hidden])) .selection-note { height: auto; overflow: visible; }   /* a clipping row would shrink to fit instead of growing */
+    .left-panel:has(#selection-detail:not([hidden])) .drawing-box:not(.is-hidden),
+    .left-panel:has(#selection-detail:not([hidden])) .drawing-crop { width: 100%; }
+
+    /* The permit table as cards: each permit is a block, each field a line with its name
+       on the left. The names come from CSS (the header row is hidden), in column order. */
+    .permit-table colgroup, .permit-table thead { display: none; }
+    .permit-table, .permit-table tbody, .permit-table tr { display: block; }
+    .permit-table tr { border-top: 2px solid #111; padding: 0.4rem 0 0.6rem; }
+    .permit-table td {
+      display: grid; grid-template-columns: 7.5rem 1fr; column-gap: 0.6rem;
+      border: 0; padding: 0.12rem 0; text-align: left;
+    }
+    .permit-table th + th, .permit-table td + td { border-left: 0; }
+    .permit-table .num { text-align: left; }
+    .permit-table td::before { color: #777; }
+    .permit-table td:nth-child(1)::before { content: 'Issued'; }
+    .permit-table td:nth-child(2)::before { content: 'Permit'; }
+    .permit-table td:nth-child(3)::before { content: 'Current use'; }
+    .permit-table td:nth-child(4)::before { content: 'New use'; }
+    .permit-table td:nth-child(5)::before { content: 'Floors'; }
+    .permit-table td:nth-child(6)::before { content: 'Units'; }
+    .permit-table td:nth-child(7)::before { content: 'Fee'; }
+    .permit-table td:nth-child(8)::before { content: 'Description'; }
+  }
+  /* ── PHONES, SIDEWAYS: the desktop's side-by-side layout ──────────
+     Short and wide (a phone on its side, ~844 x 390) is a small desktop, so this undoes the
+     narrow-window stacking above: drawings left, divider, charts right, one screen, no page
+     scroll. The charts column is narrower than on desktop (about 42% of the width): shorter
+     neighborhood names and bars sized to what is left. */
+  @media (max-width: 1150px) and (max-height: 500px) and (orientation: landscape) {
+    .stage {
+      display: grid; height: 100dvh; overflow: hidden;
+      --name-w: calc(14 * var(--chart-char) + var(--rem-px));
+      --bar-w: calc(42vw - var(--name-w) - var(--count-w) - 2.2 * var(--rem-px));
+    }
+    .stage::before { display: block; }
+    .sep-line { display: block; }
+    .left-panel { height: 100%; }
+    /* min-width 0 / minmax(0, 1fr): the column keeps its width; its contents fit it, not the other way */
+    .right-panel { height: 100%; overflow: hidden; padding-top: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+    .right-panel::before { display: none; }
+    .chart-section { overflow: hidden; }
+    #neighborhood-chart { max-height: none; }
+    /* the totals in one compact row, as on an upright phone */
+    .totals-row { flex-wrap: nowrap; align-items: center; height: auto; padding: 0.5rem 1rem; gap: 1rem; --title-h: 2rem; }
+    /* a smaller title, so the title row leaves most of the height to the drawings */
+    .left-title { --title-h: calc(1.8rem * 1.2); }
+    .left-title h1 { font-size: 1.8rem; }
+  }
+  </style>
+  </head>
+  <body>
+    <div class="stage">
+
+    <!-- ── LEFT PANEL ────────────────────────────────── -->
+    <div class="left-panel">
+
+      <div class="left-title">
+        <h1>Detroit Year-to-Date Unique New Units</h1>
+        <div class="massing-bar">
+          <div class="massing-btns">
+            <button id="sql-toggle" class="sql-toggle page-btn" aria-expanded="false">Show SQL logic</button>
+            <button id="map-toggle" class="page-btn" aria-expanded="false">City map</button>
+            <button class="massing-back page-btn" id="massing-back" disabled>Back</button>
+            <a class="page-btn home-btn" href="/">Homepage</a>
+            <div class="massing-legend" id="massing-legend">
+              <span><i style="--roof:#7D7AB9;--wall:#6461AB"></i>New construction</span>
+              <span><i style="--roof:#EDC15A;--wall:#E0A526"></i>Renovation</span>
+              <span class="legend-cluster"><i></i>Cluster</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pipeline-panel">
+        <div class="massing-grid" id="massing-grid">
+          <p class="massing-empty" id="massing-empty" hidden>No drawings match both selections. Click a selected row again to clear it.</p>
+          {drawings.map((d) => (
+            <button class="drawing-box" data-parcel={d.parcel} data-units={d.units}
+                    data-neighborhood={d.neighborhood} data-buckets={d.buckets.join(',')}
+                    data-kind={d.kind} data-source={d.source} data-w={d.width} data-h={d.height}
+                    data-bucket-units={JSON.stringify(d.bucketUnits)} data-addresses={JSON.stringify(d.addresses)}
+                    style={`--w:${d.width};--h:${d.height};--band:${d.band}`}>
+              <span class="drawing-cap">
+                <span class="cap-title">{d.titles[0]}</span>
+                {d.titles.slice(1).map((line) => <span class="cap-sub">{line}</span>)}
+              </span>
+              <span class="drawing-crop"><img src={d.src} width={d.width} height={d.height} loading="lazy" alt="" /></span>
+            </button>
+          ))}
+        </div>
+        <!-- PROTOTYPE (local only): the city map, embedded from public/citymap-prototype/ -->
+        <iframe id="city-map" class="city-map sql-hidden" aria-label="City map" data-src="/citymap-prototype/map_clusters.html"></iframe>
+        <div class="flow sql-hidden" id="sql-flow" style={flowVars}>
+
+          <div class="terminal">{PIPELINE_ENTRY}</div>
+
+          {PIPELINE.map((section) => (
+            <section class="cte">
+              <button class="cte-head" data-section={section.id} aria-expanded="true">
+                <span class="cte-caret">▾</span>
+                <span class="cte-name">{section.cte}</span>
+                {section.note && <span class="cte-note">{section.note}</span>}
+              </button>
+
+              <div class="cte-body" id={section.id}>
+                {section.nodes.map((node) => (
+                  node.kind === 'and'
+                    ? <>
+                        <div class="and-mark">&&</div>
+                        {node.rules.map((rule, index) => (
+                          <PipelineRule
+                            rule={rule}
+                            grouped
+                            groupFirst={index === 0}
+                            groupLast={index === node.rules.length - 1}
+                          />
+                        ))}
+                      </>
+                    : node.clause
+                      ? <>
+                          <div class="and-mark clause-mark">{node.clause.label} {node.clause.value}</div>
+                          <PipelineRule rule={node} grouped groupFirst groupLast />
+                        </>
+                      : <PipelineRule rule={node} />
+                ))}
+              </div>
+            </section>
+          ))}
+
+          <div class="terminal">{PIPELINE_EXIT}</div>
+
+        </div>
+      </div>
+
+      <div class="selection-note" id="selection-note" hidden>
+        <div class="selection-title" id="selection-title"></div>
+        <div class="selection-detail" id="selection-detail" hidden>
+          <table class="permit-table">
+            <colgroup><col style="width:6.2rem"><col style="width:6.5rem"><col style="width:14%"><col style="width:14%">
+              <col style="width:3.6rem"><col style="width:3.4rem"><col style="width:5.6rem"><col></colgroup>
+            <thead><tr>
+            <th>Issued</th><th>Permit</th><th>Current use</th><th>New use</th><th class="num">Floors</th><th class="num">Units</th><th class="num">Fee</th><th>Description of work</th>
+          </tr></thead><tbody id="permit-rows"></tbody></table>
+          <div class="drawing-logic">
+            <b>How it was drawn</b>
+            <div class="accuracy" id="accuracy">
+              <span class="acc-step" data-level="footprint"><i>Most accurate</i>City footprint</span>
+              <span class="acc-step" data-level="parcel"><i></i>Condo parcel</span>
+              <span class="acc-step" data-level="stated"><i></i>Stated size</span>
+              <span class="acc-step" data-level="estimated"><i></i>Estimated</span>
+              <span class="acc-step" data-level="lotfill"><i class="acc-end-r">Least accurate</i>Lot fill</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- explanation paragraph removed for now; text kept in src/data/permits-explanation.md -->
+
+    </div>
+
+    <!-- ── SEPARATOR ──────────────────────────────────── -->
+    <div class="sep-line"></div>
+
+    <!-- ── RIGHT PANEL ────────────────────────────────── -->
+    <div class="right-panel">
+
+      <!-- totals -->
+      <div class="totals-row">
+        <button id="permit-csv" class="page-btn">CSV ↓</button>
+        <div class="total-block">
+          <div class="total-label">permitted<br>units<br>ytd</div>
+          <div id="total-units">—</div>
+        </div>
+        <div class="total-block">
+          <div class="total-label">past 7 days</div>
+          <div id="weekly-delta" class="weekly-delta zero">+ 0</div>
+        </div>
+      </div>
+
+      <!-- neighborhood chart -->
+      <div class="chart-section">
+        <div class="chart-label" id="hood-chart-label">units by neighborhood</div>
+        <div class="chart-scroll" id="neighborhood-chart">loading...</div>
+      </div>
+
+      <!-- unit type chart -->
+      <div class="chart-section">
+        <div class="chart-label">units by type</div>
+        <div class="chart-scroll" id="type-chart">loading...</div>
+      </div>
+
+    </div>
+
+    <script is:inline>
+
+      // ── CSV parser ─────────────────────────────────────
+      // Walks the whole file rather than splitting on newlines first. That
+      // matters because DofW is free text straight from BSEED and 70 of the 186
+      // records contain a literal newline inside their quotes — splitting first
+      // shredded those into fragments whose columns no longer lined up, so
+      // `neighborhood` came out empty and the chart bucketed them as "Unknown".
+      // It read as a data gap; it was a parsing bug. Downtown, the largest
+      // neighborhood, was vanishing into a fabricated 395-unit "Unknown" bar.
+      function parseCSV(text) {
+        const rows = [];
+        let row = [], cur = '', inQ = false;
+        for (let i = 0; i < text.length; i++) {
+          const c = text[i];
+          if (inQ) {
+            // "" is an escaped quote inside a quoted field, not the end of one.
+            if (c === '"' && text[i + 1] === '"') { cur += '"'; i++; }
+            else if (c === '"') { inQ = false; }
+            else { cur += c; }
+          }
+          else if (c === '"') { inQ = true; }
+          else if (c === ',') { row.push(cur); cur = ''; }
+          else if (c === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+          else if (c !== '\r') { cur += c; }
+        }
+        if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+
+        const headers = (rows.shift() || []).map(h => h.trim());
+        return rows
+          .filter(r => r.length > 1)          // drops a trailing blank line
+          .map(r => {
+            const obj = {};
+            headers.forEach((h, i) => obj[h] = (r[i] || '').trim());
+            return obj;
+          });
+      }
+
+      // ── Unit type bucketing ────────────────────────────
+      function getTypeBucket(units, newUse) {
+        const u = parseInt(units) || 0;
+        const use = (newUse || '').toLowerCase();
+        if (use.includes('townhouse')) return 'Townhouse';
+        if (u === 1) return '1F';
+        if (u === 2) return '2F';
+        if (u >= 3 && u <= 4)  return '3-4';
+        if (u >= 5 && u <= 9)  return '5-9';
+        if (u >= 10 && u <= 19) return '10-19';
+        if (u >= 20) return '20+';
+        return 'Other';
+      }
+
+      const BUCKET_ORDER = ['1F','2F','Townhouse','3-4','5-9','10-19','20+'];
+      const BAR_MAX = 50;
+      const UNITS_PER_STAR = 5;
+
+      // ── Load counts ────────────────────────────────────
+      fetch('/projects/permits/permits_counts.csv')
+        .then(r => r.text())
+        .then(text => {
+          const rows = parseCSV(text);
+          const counts = {};
+          rows.forEach(r => counts[r.gate] = parseInt(r.count) || 0);
+
+          document.getElementById('total-units').textContent =
+            (counts['passed_units_total'] || 0).toLocaleString();
+
+          document.querySelectorAll('[data-gate]').forEach(el => {
+            const val = counts[el.dataset.gate] ?? null;
+            if (val !== null) {
+              el.textContent = val.toLocaleString();
+              el.classList.add('loaded');
+              if (val === 0) el.classList.add('zero');
+            }
+          });
+        })
+        .catch(e => console.error('counts:', e));
+
+      // ── Load passed permits ────────────────────────────
+      fetch('/projects/permits/permits_passed.csv')
+        .then(r => r.text())
+        .then(text => {
+          const rows = parseCSV(text);
+
+          // ── Weekly delta
+          const now = new Date();
+          const weekAgo = new Date(now - 7 * 24 * 60 * 60 * 1000);
+          let weeklyUnits = 0;
+          const recent = {};   // parcel -> { type bucket: units } issued in the window
+          rows.forEach(r => {
+            const d = new Date(r.IssuedDate);
+            if (d >= weekAgo) {
+              const u = parseInt(r.Units) || 0, b = getTypeBucket(r.Units, r.New_use);
+              weeklyUnits += u;
+              recent[r.ParcelID] = recent[r.ParcelID] || {};
+              recent[r.ParcelID][b] = (recent[r.ParcelID][b] || 0) + u;
+            }
+          });
+          window.recentPermits = recent;   // read by the drawings filter below
+          window.permitRows = rows;        // a clicked drawing's permit table reads these
+          window.getTypeBucket = getTypeBucket;   // the caption counts permits by type
+          const deltaEl = document.getElementById('weekly-delta');
+          deltaEl.textContent = `+${weeklyUnits.toLocaleString()}`;
+          deltaEl.className = 'weekly-delta ' + (weeklyUnits > 0 ? 'positive' : 'zero');
+
+          // ── Neighborhood chart
+          const byN = {};
+          rows.forEach(r => {
+            const n = r.neighborhood && r.neighborhood.trim() ? r.neighborhood.trim() : 'Unknown';
+            byN[n] = (byN[n] || 0) + (parseInt(r.Units) || 0);
+          });
+
+          const sorted = Object.entries(byN)
+            .filter(([, u]) => u > 0)
+            .sort((a, b) => b[1] - a[1]);
+
+          const max = sorted[0]?.[1] || 1;
+
+          // split into >1 unit and exactly 1 unit
+          // prototype: every neighborhood gets its own row (no "1 unit each" drawer); scroll for more
+          const multi = sorted;
+          const single = [];
+
+        let nHTML = multi.map(([name, units]) => {
+        const filled = Math.max(1, Math.round((units / max) * BAR_MAX));
+        const empty = BAR_MAX - filled;
+        const display = name.length > 29 ? name.slice(0, 28) + '…' : name;
+        return `<div class="n-row" data-hood="${name.replace(/"/g, '&quot;')}">
+            <span class="n-name">${display}</span>
+            <span class="n-bar-cell"><span class="n-bar">${'*'.repeat(filled)}</span><span class="n-bar-empty">${'*'.repeat(empty)}</span></span>
+            <span class="n-count">${units}</span>
+        </div>`;
+        }).join('');
+
+        let drawerHTML = '';
+        if (single.length > 0) {
+        const sFilled = Math.max(1, Math.round((1 / max) * BAR_MAX)); // = 1 at this scale
+        const sEmpty  = BAR_MAX - sFilled;                            // = 49
+        nHTML += `<div class="n-row">
+            <span class="n-name">
+            <span class="n-collapse-trigger" data-target="d-single-n">
+                (+ ${single.length} neighborhood${single.length > 1 ? 's' : ''}, 1 unit each ↓)
+            </span>
+            </span>
+            <span class="n-bar-cell"><span class="n-bar">${'*'.repeat(sFilled)}</span><span class="n-bar-empty">${'*'.repeat(sEmpty)}</span></span>
+            <span class="n-count">1</span>
+        </div>`;
+        drawerHTML = `<div class="n-collapse-drawer" id="d-single-n">
+            ${single.map(([name]) => `<span data-hood="${name.replace(/"/g, '&quot;')}">${name}</span>`).join('')}
+        </div>`;
+        }
+
+          document.getElementById('neighborhood-chart').innerHTML =
+            `<div class="chart-rows">${nHTML}</div>` + drawerHTML;
+
+          // wire collapse trigger
+          const trigger = document.querySelector('.n-collapse-trigger');
+          if (trigger) {
+            trigger.addEventListener('click', () => {
+              const d = document.getElementById(trigger.dataset.target);
+              if (!d) return;
+              const open = d.classList.toggle('open');
+              trigger.textContent = open
+                ? `(collapse ↑)`
+                : `(+ ${single.length} neighborhood${single.length > 1 ? 's' : ''}, 1 unit each ↓)`;
+            });
+          }
+
+          // ── Unit type chart
+          const byType = {};
+          BUCKET_ORDER.forEach(b => byType[b] = 0);
+          rows.forEach(r => {
+            const b = getTypeBucket(r.Units, r.New_use);
+            if (byType[b] !== undefined) byType[b] += parseInt(r.Units) || 0;
+          });
+
+        document.getElementById('type-chart').innerHTML =
+          `<div class="chart-rows">` + BUCKET_ORDER.map(bucket => {
+        const units = byType[bucket] || 0;
+        const filled = units > 0 ? Math.max(1, Math.round(units / UNITS_PER_STAR)) : 0;
+        const clamped = Math.min(filled, BAR_MAX);
+        const empty = BAR_MAX - clamped;
+        return `<div class="t-row" data-bucket="${bucket}">
+            <span class="t-label">${bucket}</span>
+            <span class="n-bar-cell"><span class="t-bar">${'*'.repeat(clamped)}</span><span class="n-bar-empty">${'*'.repeat(empty)}</span></span>
+            <span class="t-count">${units}</span>
+        </div>`;
+        }).join('') + `</div>`;
+          window.markEmpty?.();   // the rows exist and the week's permits are known: grey out the empty choices
+        })
+        .catch(e => {
+          document.getElementById('neighborhood-chart').textContent = 'error loading data';
+          document.getElementById('type-chart').textContent = 'error loading data';
+          console.error('passed:', e);
+        });
+
+      // ── Scrollable chart hinting ───────────────────────
+      // The charts are filled asynchronously from the CSVs, so overflow can
+      // only be judged after that lands — hence the observer rather than a
+      // one-shot check on DOMContentLoaded.
+      (function markScrollableCharts() {
+        const update = () => document.querySelectorAll('.chart-scroll').forEach(el =>
+          el.classList.toggle('is-scrollable', el.scrollHeight > el.clientHeight + 1));
+        const observer = new MutationObserver(update);
+        document.querySelectorAll('.chart-scroll').forEach(el =>
+          observer.observe(el, { childList: true, subtree: true }));
+        document.addEventListener('DOMContentLoaded', update);
+        update();
+      })();
+
+      // ── Phones: the charts scroll one row at a time ────
+      // CSS snapping only picks where a scroll stops; a fast flick still glides past many
+      // rows. Here the script does the scrolling instead, in whole rows:
+      //   wheel / trackpad: one row per step, at most one step every STEP_MS, so a flick
+      //     ticks through rows at a steady pace rather than flying;
+      //   touch: the list follows the finger in whole rows and stops when it lifts.
+      (function rowStepCharts() {
+        const phone = matchMedia('(max-width: 600px), (max-width: 1150px) and (max-height: 500px) and (orientation: landscape)');
+        const STEP_MS = 110;     // fastest pace: about 9 rows a second
+        const WHEEL_PX = 25;     // wheel distance that counts as one step (one mouse notch is ~100)
+
+        document.querySelectorAll('.chart-scroll').forEach((el) => {
+          // each row's top, in the chart's scroll coordinates
+          const rowTops = () => {
+            const top = el.getBoundingClientRect().top - el.scrollTop;
+            return [...el.querySelectorAll('.n-row, .t-row')].map((r) => r.getBoundingClientRect().top - top);
+          };
+          // the row now sitting where the first row sits when the chart is at its top
+          const currentRow = (tops) => {
+            const y = el.scrollTop + tops[0];
+            return tops.reduce((best, t, i) => (Math.abs(t - y) < Math.abs(tops[best] - y) ? i : best), 0);
+          };
+          const goTo = (tops, i) => {
+            i = Math.max(0, Math.min(tops.length - 1, i));
+            el.scrollTop = tops[i] - tops[0];
+          };
+
+          // wheel / trackpad
+          let wheelSum = 0, lastStep = 0;
+          el.addEventListener('wheel', (e) => {
+            if (!phone.matches) return;
+            e.preventDefault();
+            const now = performance.now();
+            if (now - lastStep > 300) wheelSum = 0;   // a new gesture starts from zero
+            wheelSum += e.deltaY;
+            if (Math.abs(wheelSum) < WHEEL_PX || now - lastStep < STEP_MS) return;
+            const tops = rowTops();
+            if (tops.length) goTo(tops, currentRow(tops) + Math.sign(wheelSum));
+            wheelSum = 0; lastStep = now;
+          }, { passive: false });
+
+          // touch
+          let startY = 0, startRow = 0, rowH = 0, tops = [];
+          el.addEventListener('touchstart', (e) => {
+            if (!phone.matches) return;
+            tops = rowTops();
+            if (tops.length < 2) return;
+            startY = e.touches[0].clientY;
+            startRow = currentRow(tops);
+            rowH = tops[1] - tops[0];
+          }, { passive: true });
+          el.addEventListener('touchmove', (e) => {
+            if (!phone.matches || tops.length < 2) return;
+            e.preventDefault();
+            goTo(tops, startRow + Math.round((startY - e.touches[0].clientY) / rowH));
+          }, { passive: false });
+        });
+      })();
+
+      // ── Pipeline interaction ───────────────────────────
+      // Two independent toggles: a CTE section collapses its whole body, and
+      // an operand with a value list opens its drawer. Both are driven off
+      // aria-expanded so the button state and the styling stay in sync.
+      document.addEventListener('DOMContentLoaded', () => {
+
+        // CTE section collapse
+        document.querySelectorAll('.cte-head').forEach(head => {
+          head.addEventListener('click', () => {
+            const body = document.getElementById(head.dataset.section);
+            if (!body) return;
+            const open = head.getAttribute('aria-expanded') === 'true';
+            head.setAttribute('aria-expanded', String(!open));
+            body.hidden = open;
+          });
+        });
+
+        // Value-list drawers
+        document.querySelectorAll('.operand-drawer').forEach(trigger => {
+          trigger.addEventListener('click', () => {
+            const drawer = document.getElementById(trigger.dataset.drawer);
+            if (!drawer) return;
+            const open = drawer.classList.toggle('open');
+            trigger.setAttribute('aria-expanded', String(open));
+          });
+        });
+      });
+
+    </script>
+
+    <div class="last-updated">Last updated: {lastUpdated}</div>
+
+    </div><!-- .stage -->
+
+    <script is:inline>
+      // The page sizes itself from the window in CSS (see html { font-size }). The drawings'
+      // shared scale is computed in JS from the panel's size, so re-fit it on resize.
+      window.addEventListener('resize', () => window.dispatchEvent(new Event('stage-fit')));
+      // The title row's real height, for where the drawings start (it grows when its buttons wrap).
+      const head = document.querySelector('.left-title'), stage = document.querySelector('.stage');
+      new ResizeObserver(() => stage.style.setProperty('--left-head-h', head.offsetHeight + 'px')).observe(head);
+    </script>
+
+    <script is:inline>
+      // CSV export: download the permit records the page already serves.
+      document.getElementById('permit-csv')?.addEventListener('click', () => {
+        const a = document.createElement('a');
+        a.href = '/projects/permits/permits_passed.csv';
+        a.download = 'detroit_permits.csv';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      });
+    </script>
+
+  <script>
+    // Click boxes. A neighborhood or unit type filters the drawings to its permits; clicking
+    // the selected one again clears it. Both filters combine. A drawing click only marks it
+    // selected for now (the zoomed detail view comes next).
+    // parcel = a clicked drawing: shows only that drawing (it overrides the other two)
+    // week = only drawings with a permit issued in the past 7 days (the "+N" figure)
+    const filters = { hood: null, bucket: null, parcel: null, week: false };
+    // Back goes up one level: a clicked drawing closes first, then the filters come off one at a time,
+    // newest first. `order` is the filters in the order they were picked (also the caption's order).
+    const order = [];
+    function setFilter(key, value) {
+      filters[key] = value;
+      const i = order.indexOf(key); if (i >= 0) order.splice(i, 1);
+      if (value) order.push(key);   // a new or changed filter becomes the newest level
+    }
+    // Each step drops one level; a step that leaves the same lone drawing on screen (e.g. a drawing clicked when the
+    // filters already showed only it) changes nothing visible, so Back keeps going until the view changes.
+    function goUp() {
+      const showing = () => {
+        if (filters.parcel) return filters.parcel;
+        const left = [...document.querySelectorAll('.drawing-box')].filter((box) =>
+          (!filters.hood || box.dataset.neighborhood === filters.hood) &&
+          (!filters.bucket || (box.dataset.buckets || '').split(',').includes(filters.bucket)) &&
+          (!filters.week || !!(window.recentPermits || {})[box.dataset.parcel]));
+        return left.length === 1 ? left[0].dataset.parcel : null;   // only a lone drawing looks the same at two levels
+      };
+      const before = showing();
+      do {
+        if (filters.parcel) filters.parcel = null;
+        else if (order.length) setFilter(order.at(-1), order.at(-1) === 'week' ? false : null);
+        else break;
+      } while (before && showing() === before);
+    }
+    function clearFilters() { filters.parcel = null; ['hood', 'bucket', 'week'].forEach((k) => setFilter(k, k === 'week' ? false : null)); }
+    function applyFilters() {
+      document.querySelectorAll('.drawing-box').forEach((box) => {
+        const okHood = !filters.hood || box.dataset.neighborhood === filters.hood;
+        const okBucket = !filters.bucket || (box.dataset.buckets || '').split(',').includes(filters.bucket);
+        const okWeek = !filters.week || !!(window.recentPermits || {})[box.dataset.parcel];
+        const show = filters.parcel ? box.dataset.parcel === filters.parcel : okHood && okBucket && okWeek;
+        box.classList.toggle('is-hidden', !show);
+        box.classList.toggle('is-selected', box.dataset.parcel === filters.parcel);
+      });
+      document.getElementById('massing-empty').hidden =
+        document.querySelectorAll('.drawing-box:not(.is-hidden)').length > 0;
+      // filler text under the drawings while a filter is on; drawings centered
+      const grid = document.getElementById('massing-grid');
+      const on = !!(filters.hood || filters.bucket || filters.parcel || filters.week);
+      grid.classList.toggle('is-filtered', on);
+      const shown = [...document.querySelectorAll('.drawing-box:not(.is-hidden)')];
+      grid.classList.toggle('is-single', on && shown.length === 1);
+      // units of the matching permits only: with a type filter, just that type's units
+      // with the week filter, only that week's permits count
+      const units = shown.reduce((n, b) => {
+        const per = filters.week ? (window.recentPermits || {})[b.dataset.parcel] || {}
+                                 : JSON.parse(b.dataset.bucketUnits || '{}');
+        return n + (filters.bucket ? per[filters.bucket] || 0
+                  : filters.week ? Object.values(per).reduce((a, v) => a + v, 0) : +b.dataset.units || 0);
+      }, 0);
+      document.getElementById('selection-note').hidden = !on;
+      // one item per line: the selection(s), then the counts
+      // one item per line: a clicked drawing shows its own caption lines; a filter shows the
+      // selection(s), then the counts
+      // a clicked drawing already shows its caption, so its note is just the description
+      // (no heading), and the page-wide explanation is hidden while it is open
+      // a filter that leaves a single drawing behaves like clicking that drawing
+      const picked = (filters.parcel || shown.length === 1) && shown[0];
+      document.getElementById('selection-title').hidden = !!picked;
+      // the page-wide description shows only when nothing is selected
+      document.querySelector('.left-explanation')?.classList.toggle('is-hidden', on);
+      document.getElementById('massing-back').disabled = !on;
+      showDetail(picked);
+      // the neighborhood's name in the caption red; no filler text under a neighborhood
+      const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      // Caption in the city map's style: Detroit >> the selections (last one red), then units / permits counted
+      // from the permit CSV, the same numbers as the right panel.
+      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const match = (window.permitRows || []).filter((r) =>
+        (!filters.hood || (r.neighborhood || '').trim() === filters.hood) &&
+        (!filters.bucket || window.getTypeBucket?.(r.Units, r.New_use) === filters.bucket) &&
+        (!filters.week || new Date(r.IssuedDate) >= weekAgo));
+      const csvUnits = match.reduce((n, r) => n + (parseInt(r.Units) || 0), 0);
+      const label = { hood: filters.hood, bucket: filters.bucket, week: 'Past 7 days' };
+      const steps = ['Detroit', ...order.map((k) => label[k])].map(esc);   // in the order picked, so Back drops the last one
+      document.getElementById('selection-title').innerHTML = picked ? '' :
+        `<div class="sel-crumbs">${steps.slice(0, -1).join('<span class="sep">&gt;&gt;</span>')}` +
+        `<span class="sep">&gt;&gt;</span><span class="here">${steps.at(-1)}</span></div>` +
+        `<div class="sel-grid"><span>units:</span><span class="num">${csvUnits}</span>` +
+        `<span>permits:</span><span class="num">${match.length}</span></div>`;
+      window.updateSwitches?.();
+      fitScale();
+    }
+    window.addEventListener('stage-fit', fitScale);
+
+    // Where each rule sits on the accuracy scale. A condo site (parcel IDs like 06005913.051)
+    // draws units from their condo parcels; other composites are estimated.
+    const isCondo = (box) => box.dataset.source === 'composite' && /^\d{8}\.\d{3}$/.test(box.dataset.parcel);
+    const LEVEL = (box) => isCondo(box) ? 'parcel'
+      : box.dataset.source === 'existing_footprint' ? 'footprint'
+      : /_stated$/.test(box.dataset.source) ? 'stated'
+      : /_estimated$|^composite$/.test(box.dataset.source) ? 'estimated' : 'lotfill';
+    // A clicked drawing: its permits as a table (rows from the page's CSV, matched by parcel or
+    // by the addresses the drawing covers), and the rule that drew it. Filters show the filler.
+    function showDetail(box) {
+      const detail = document.getElementById('selection-detail');
+      detail.hidden = !box;
+      if (!box) return;
+      const addresses = JSON.parse(box.dataset.addresses || '[]');
+      const rows = (window.permitRows || []).filter((r) => r.ParcelID === box.dataset.parcel || addresses.includes(r.Ad));
+      const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      const words = (t) => esc(t).replace(/_/g, ' ');
+      const fee = (t) => (t && !isNaN(+t) ? '$' + Math.round(+t).toLocaleString() : esc(t));
+      document.getElementById('permit-rows').innerHTML = rows.map((r) => `<tr>
+        <td>${esc(r.IssuedDate)}</td><td>${esc(r.Permit)}</td><td>${words(r.Current)}</td><td>${words(r.New_use)}</td>
+        <td class="num">${esc(r.Floors)}</td><td class="num">${esc(r.Units)}</td><td class="num">${fee(r.Fee)}</td>
+        <td class="dofw">${esc(r.DofW)}</td></tr>`).join('');
+      const level = LEVEL(box);
+      document.querySelectorAll('.acc-step').forEach((el) => el.classList.toggle('is-used', el.dataset.level === level));
+    }
+
+    // Shared drawing scale: 0.75 when nothing is filtered; with a filter, as large as the
+    // shown drawings can be while still fitting the panel (same scale for all, so they stay
+    // comparable), capped at 4x normal. Fits by area (packing leaves gaps, so only 45% of
+    // the panel is counted) and by the widest drawing's width.
+    function fitScale() {
+      const grid = document.getElementById('massing-grid');
+      const shown = [...document.querySelectorAll('.drawing-box:not(.is-hidden)')];
+      let s = 0.75;
+      if ((filters.hood || filters.bucket || filters.parcel || filters.week) && shown.length) {
+        const W = grid.clientWidth - 24, H = grid.clientHeight - 24;
+        let area = 0, widest = 0;
+        for (const b of shown) {
+          const w = +b.dataset.w, h = +b.dataset.h;
+          area += w * (h + 40);   // + room for the caption
+          widest = Math.max(widest, w);
+        }
+        const one = shown.length === 1 ? shown[0] : null;
+        if (one) {
+          // A lone drawing fills the panel exactly (no scrolling): the room left after the
+          // panel's padding and the caption, divided by the drawing's cropped size.
+          const cs = getComputedStyle(grid);
+          const roomW = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4;
+          const roomH = grid.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 4
+                      - one.querySelector('.drawing-cap').offsetHeight;
+          const band = parseFloat(one.style.getPropertyValue('--band')) || 0;
+          s = Math.min(3, roomW / +one.dataset.w, roomH / (+one.dataset.h - band));
+        } else {
+          s = Math.max(0.75, Math.min(3, Math.min(Math.sqrt((0.45 * W * H) / area), W / widest)));
+        }
+      }
+      grid.style.setProperty('--s', s.toFixed(3));
+      document.querySelectorAll('[data-hood]').forEach((el) =>
+        el.classList.toggle('is-selected', el.dataset.hood === filters.hood && !el.classList.contains('drawing-box')));
+      document.querySelectorAll('[data-bucket]').forEach((el) =>
+        el.classList.toggle('is-selected', el.dataset.bucket === filters.bucket));
+      document.getElementById('weekly-delta').classList.toggle('is-selected', filters.week);
+      window.markEmpty?.();
+    }
+    // Grey out every right-panel choice that would filter down to 0 units: the selection with that one choice
+    // added must still count units (counted as the drawings' caption counts them). A selected row stays
+    // clickable, so it can always be cleared.
+    window.markEmpty = function markEmpty() {
+      const recent = window.recentPermits || {};
+      const boxes = [...document.querySelectorAll('.drawing-box')].map((b) => ({
+        hood: b.dataset.neighborhood, units: +b.dataset.units || 0,
+        perType: JSON.parse(b.dataset.bucketUnits || '{}'), perTypeWeek: recent[b.dataset.parcel] || {} }));
+      const sum = (o) => Object.values(o).reduce((a, v) => a + v, 0);
+      const any = (f) => boxes.some((b) => {
+        if (f.hood && b.hood !== f.hood) return false;
+        const per = f.week ? b.perTypeWeek : b.perType;
+        return (f.bucket ? per[f.bucket] || 0 : f.week ? sum(per) : b.units) > 0;
+      });
+      document.querySelectorAll('[data-hood]:not(.drawing-box)').forEach((el) =>
+        el.classList.toggle('is-empty', el.dataset.hood !== filters.hood && !any({ ...filters, hood: el.dataset.hood })));
+      document.querySelectorAll('[data-bucket]').forEach((el) =>
+        el.classList.toggle('is-empty', el.dataset.bucket !== filters.bucket && !any({ ...filters, bucket: el.dataset.bucket })));
+      document.getElementById('weekly-delta').classList.toggle('is-empty', !filters.week && !any({ ...filters, week: true }));
+    }
+    if (window.recentPermits) window.markEmpty();   // the data loaded first: grey out now (else its loader calls this)
+    document.addEventListener('click', (e) => {
+      const hood = e.target.closest('[data-hood]');
+      const bucket = e.target.closest('[data-bucket]');
+      const box = e.target.closest('.drawing-box');
+      if (hood) { filters.parcel = null; setFilter('hood', filters.hood === hood.dataset.hood ? null : hood.dataset.hood); applyFilters(); }
+      else if (bucket) { filters.parcel = null; setFilter('bucket', filters.bucket === bucket.dataset.bucket ? null : bucket.dataset.bucket); applyFilters(); }
+      else if (e.target.closest('#weekly-delta')) { filters.parcel = null; setFilter('week', !filters.week); applyFilters(); }
+      else if (e.target.closest('#massing-back')) { goUp(); applyFilters(); }
+      else if (box) { filters.parcel = filters.parcel === box.dataset.parcel ? null : box.dataset.parcel; applyFilters(); }
+    });
+
+    // Swap between the drawings and the SQL logic diagram.
+    const toggle = document.getElementById('sql-toggle');
+    // fix its width to the wider of its two labels, so the label swap doesn't resize it
+    // (measured once the web font has loaded, so the width fits the real letters)
+    document.fonts.ready.then(() => {
+      if (!toggle) return;
+      const label = toggle.textContent;
+      const w = (text) => { toggle.textContent = text; return toggle.offsetWidth; };
+      toggle.style.width = Math.max(w('Show drawings'), w('Show SQL logic')) + 'px';
+      toggle.textContent = label;
+    });
+    // PROTOTYPE: three views on one stage. Drawings (default), SQL logic, City map; each button
+    // shows its view, and pressing it again returns to the drawings.
+    const mapToggle = document.getElementById('map-toggle');
+    const setMap = (on) => {
+      mapToggle.setAttribute('aria-expanded', String(on));
+      mapToggle.textContent = on ? 'Show drawings' : 'City map';
+      const frame = document.getElementById('city-map');
+      frame.classList.toggle('sql-hidden', !on);
+      // Load the map the first time it is shown, not in the background: Safari lays a hidden frame out at a
+      // guessed size and keeps it, so the map came out narrower than the panel until the window was resized.
+      if (on && !frame.getAttribute('src')) {
+        frame.setAttribute('src', frame.dataset.src);
+        const tell = () => frame.contentWindow.postMessage({ headH: document.querySelector('.left-title').offsetHeight }, '*');
+        frame.addEventListener('load', tell);
+        new ResizeObserver(tell).observe(document.querySelector('.left-title'));
+      }
+    };
+    const pageBack = document.getElementById('massing-back');
+    let mapCanGoBack = false, clusterHoods = new Set();
+    let cameFromMap = false;   // drawings opened by picking a neighborhood in map mode: Back returns to the map
+    const mapOn = () => mapToggle.getAttribute('aria-expanded') === 'true';
+    // Map mode: rows for neighborhoods without a cluster fade, and the neighborhood chart is relabeled.
+    const markRows = () => {
+      document.body.classList.toggle('map-mode', mapOn());
+      document.querySelectorAll('[data-hood]:not(.drawing-box)').forEach((el) => el.classList.toggle('no-cluster', !clusterHoods.has(el.dataset.hood)));
+      document.getElementById('hood-chart-label').textContent = mapOn() ? 'neighborhood clusters' : 'units by neighborhood';
+    };
+    // No switching views while something is selected: a neighborhood (or any filter) on the drawings, a cluster on the map.
+    window.updateSwitches = () => {
+      const locked = mapOn() ? mapCanGoBack : !!(filters.hood || filters.bucket || filters.week || filters.parcel);
+      mapToggle.disabled = locked;
+      toggle.disabled = locked;
+      if (mapOn()) pageBack.disabled = !mapCanGoBack;
+    };
+    window.addEventListener('message', (e) => {
+      if (!e.data) return;
+      if ('cityMapBack' in e.data) mapCanGoBack = e.data.cityMapBack;
+      if ('clusterHoods' in e.data) { clusterHoods = new Set(e.data.clusterHoods); markRows(); }
+      if ('gotoDrawings' in e.data && mapOn()) {   // a neighborhood clicked on the map: its drawings
+        mapToggle.click();
+        cameFromMap = true;
+        clearFilters(); setFilter('hood', e.data.gotoDrawings);
+        applyFilters();
+      }
+      window.updateSwitches();
+    });
+    // In the map view a neighborhood row opens that neighborhood on the map; the hidden drawings are left alone.
+    document.addEventListener('click', (e) => {
+      const row = e.target.closest('[data-hood]');
+      if (!row || row.closest('.drawing-box') || mapToggle.getAttribute('aria-expanded') !== 'true') return;
+      e.stopImmediatePropagation();
+      if (clusterHoods.has(row.dataset.hood))   // a neighborhood with a cluster: open its cluster on the map
+        document.getElementById('city-map').contentWindow.postMessage({ select: row.dataset.hood }, '*');
+      else window.postMessage({ gotoDrawings: row.dataset.hood }, '*');   // no cluster: its drawings
+    }, true);
+    pageBack.addEventListener('click', (e) => {   // drawings reached from the map: Back from that neighborhood returns to the map
+      if (mapOn() || !cameFromMap || filters.parcel || order.join() !== 'hood') return;   // deeper levels go up as usual
+      e.stopImmediatePropagation();
+      cameFromMap = false;
+      clearFilters();
+      applyFilters();
+      mapToggle.click();
+    }, true);
+    mapToggle.addEventListener('click', (e) => { if (e.isTrusted) cameFromMap = false; }, true);   // switched by hand
+    pageBack.addEventListener('click', (e) => {   // in the map view, Back goes up one map level
+      if (mapToggle.getAttribute('aria-expanded') !== 'true') return;
+      e.stopImmediatePropagation();
+      document.getElementById('city-map').contentWindow.postMessage('cityMapBack', '*');
+    }, true);
+    mapToggle?.addEventListener('click', () => {
+      const on = mapToggle.getAttribute('aria-expanded') !== 'true';
+      if (on && toggle.getAttribute('aria-expanded') === 'true') toggle.click();   // leave the SQL view first
+      setMap(on);
+      markRows();
+      if (!on) applyFilters();   // back on the drawings: Back, caption and switches follow the drawings again
+      window.updateSwitches();
+      document.getElementById('massing-grid')?.classList.toggle('sql-hidden', on);
+    });
+    toggle?.addEventListener('click', () => {
+      if (mapToggle.getAttribute('aria-expanded') === 'true') setMap(false);
+      const showSql = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(showSql));
+      toggle.textContent = showSql ? 'Show drawings' : 'Show SQL logic';
+      document.body.classList.toggle('sql-mode', showSql);
+      document.getElementById('sql-flow')?.classList.toggle('sql-hidden', !showSql);
+      document.getElementById('massing-grid')?.classList.toggle('sql-hidden', showSql);
+      document.getElementById('massing-legend')?.classList.toggle('sql-hidden', showSql);
+    });
+  </script>
+  </body>
+</html>
