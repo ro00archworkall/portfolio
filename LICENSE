@@ -1,0 +1,61 @@
+Copyright (c) 2026 David Roush
+
+This repository holds two kinds of material, under different terms.
+
+
+1. Data processing code
+
+The program and script files in these two folders are released under the MIT
+License, the text of which follows:
+
+- data_processing/
+- website/tools/
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+2. The website and all content
+
+All rights reserved. The MIT License above does not apply to anything outside
+the two folders named in section 1, nor to any written text. This covers:
+
+- the website in website/ (apart from website/tools/): its pages, page
+  pieces, styles and scripts, and the visual design they express;
+- all content anywhere in this repository: the written text (including this
+  repository's documents), photographs, images, drawings, diagrams, maps,
+  architecture work, the research paper, and the resume.
+
+None of this may be copied, republished or reused without written permission
+from David Roush.
+
+
+3. Material from others
+
+The following are not covered by sections 1 or 2 and remain under their own
+terms:
+
+- Clipper2, in data_processing/permits/citymap/clipper2/, by Angus Johnson,
+  under the Boost Software License 1.0. Its license file is in that folder.
+- JSON for Modern C++, in data_processing/permits/massing/nlohmann/json.hpp,
+  by Niels Lohmann, under the MIT License, as stated at the top of that file.
+- Data obtained from public sources, including the saved city records in
+  data_processing/permits/massing/seed_data/, remains under the terms of the
+  source that published it.
