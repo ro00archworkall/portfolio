@@ -37,3 +37,7 @@ data_processing/permits/massing/.build-hash
 data_processing/permits/massing/data/
 website/public/projects/permits/massing/
 website/public/projects/permits/massing.new/
+
+# city map: its downloads and intermediate files, and the map it writes into the website
+data_processing/permits/citymap/cache/
+website/public/projects/permits/citymap/

@@ -1,0 +1,279 @@
+<!doctype html><html lang="en"><head>
+<!-- The city map page, step 4 of build.sh: map.cpp fills in the placeholders (the names between double @ signs) and writes map_clusters.html. --><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>City map clusters</title><style>
+  :root { --ink: #2b2a27; --red: #C8372D; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* no Safari text autosizing when sideways */
+  body { margin: 0; background: #fff; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); }
+  /* breadcrumb + Back float over the map and the drawing; nothing above them takes space */
+  header { position: absolute; top: 0; left: 0; right: 0; z-index: 5; padding: calc(var(--head, 0px) + 10px) 12px 10px; pointer-events: none; }
+  header > * { pointer-events: auto; }
+  #sel { font-weight: 700; color: var(--red); }
+  svg { display: block; }
+  .hit { fill: var(--red); fill-opacity: .1; stroke: #2b2a27; stroke-width: 0.825; stroke-linejoin: miter; cursor: pointer; pointer-events: all; transition: fill-opacity .12s; }
+  .tag { pointer-events: none; } .tag rect { fill: var(--red); }
+  .tag text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-weight: 700; font-size: 11px; fill: #fff; letter-spacing: -0.02em; }
+  .area { fill: var(--red); pointer-events: none; transition: fill .12s; }
+  .cl:hover .hit, .cl.on .hit { fill: #fff; fill-opacity: .9; stroke: #333; }
+  .cl:hover .area, .cl.on .area { fill: #E8A39C; }
+  .cl.on .hit { stroke-width: 1.5; }
+  .lab { font-size: 11px; fill: var(--ink); pointer-events: none; } .lab .u { fill: var(--red); font-weight: 700; }
+  .lab.hov { font-weight: 700; } .lab.on { fill: var(--red); font-weight: 700; }
+  /* hovered or selected: the unit tag inverts (white box, red number, thin red edge) */
+  .cl:hover .tag rect, .cl.on .tag rect { fill: #fff; stroke: var(--red); stroke-width: 0.8; }
+  .cl:hover .tag text, .cl.on .tag text { fill: var(--red); }
+  /* ── cluster detail view ── */
+  /* The map fills the width, top-aligned (the zoom math assumes its top-left is the stage's); the
+     stage is at least the window's height so the cluster view can fill it. */
+  .stage { position: relative; overflow: hidden; height: 100vh; }   /* exactly the frame's height */
+  /* Full width, its own proportions, top-aligned. */
+  /* Always the full width, edge to edge (never inset); if that is taller than the space, the bottom (lake) runs off. */
+  .stage svg { display: block; width: 100%; height: auto; aspect-ratio: @@W@@ / @@H@@; margin-top: var(--head, 0px); }
+  .nb { fill: #efeeea; stroke: #fff; stroke-width: 1; }
+  .nb.faded { fill: #f8f7f4; }                                  /* no permitted units: a lighter tone */
+  .nb.go { cursor: pointer; } .nb.go:hover { fill: #e3e0d8; }
+  /* hover tooltip, in the caption style: the name, then units / permits with red figures */
+  #tip { position: fixed; z-index: 9; pointer-events: none; background: rgba(255, 255, 255, 0.8); padding: 6px 9px;
+         font: 700 14px/1.15 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #111; display: none; }
+  #tip .nm { font-size: 15px; margin-bottom: 3px; } #tip .g { display: grid; grid-template-columns: auto auto; column-gap: .45em; }
+  #tip .num { color: var(--red); }
+  .stage svg { transform-origin: 0 0; transition: transform .55s cubic-bezier(.4,0,.2,1), opacity .35s .3s; }
+  .stage.zoomed svg { opacity: 0; pointer-events: none; }
+  /* Pinch / drag on the city map: the page handles touches itself (no browser scrolling or zooming
+     of the frame), and the map follows the fingers with no glide (the transition is for the cluster zoom). */
+  .stage { touch-action: none; }
+  .stage.gesturing svg { transition: opacity .35s .3s; }
+  .detail { position: absolute; inset: 0; background: #f6f5f2; display: flex; flex-direction: column; padding: 0;
+            opacity: 0; pointer-events: none; transition: opacity .35s .35s; }
+  .stage.zoomed .detail { opacity: 1; pointer-events: auto; }
+  .detail .stats { font-size: 14px; margin: 0 0 8px; } .detail .stats b { color: var(--red); }
+  /* pinned to all four edges: Safari doesn't stretch an <img> as a flex item the way Chrome does */
+  .detail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+  /* caption: "units: 21" / "permits: 1", labels and numbers in two columns; the unit count in red */
+  .sel-title { position: absolute; left: 12px; top: calc(var(--head, 0px) + 52px); display: grid; grid-template-columns: auto auto;
+               column-gap: 0.45em; justify-content: start; font-weight: 700; color: #111;
+               font-size: 26px; line-height: 1.1; letter-spacing: -0.01em; }
+  .sel-title .num { color: var(--red); }
+  .detail .note { font-size: 12px; color: #777; margin-top: 6px; }
+  .crumbs { font-size: 20px; font-weight: 500; color: #111; }
+  .crumbs .sep { color: #111; font-weight: 300; margin: 0 7px; }   /* ">>", black but thin */
+  .crumbs .here { font-weight: 700; color: var(--red); }
+  .crumbs a { color: #111; text-decoration: none; cursor: pointer; } .crumbs a:hover { text-decoration: underline; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; }
+  #back { font: 500 12px Inter, "Helvetica Neue", Arial, sans-serif; letter-spacing: 1px; text-transform: uppercase;
+          background: #2b2a27; color: #f0ede6; border: 2px outset #4a4944; padding: 9px 14px; cursor: pointer; }
+  #back:disabled { opacity: .3; cursor: default; }
+  .hint { font-size: 12px; color: #777; }
+  /* The picture sits in .pic (its area) inside .pan (what the reader's pinch / drag moves, from its top-left). */
+  .pic, .pan { position: absolute; inset: 0; }
+  .pan { transform-origin: 0 0; }
+  /* Phones (a narrow frame): the picture still fills the whole frame, under the title as on desktop;
+     fitPicture() below places it so its permit buildings are centered, as large as fits, in the space
+     below the legend line (--head, the page's title block). The caption floats over it, smaller, just
+     under the breadcrumb (--top-h = the header's height). */
+  @media (max-width: 600px) {
+    .crumbs { font-size: 15px; } .crumbs .sep { margin: 0 4px; }
+    .sel-title { top: calc(var(--top-h, 0px) + 2px); font-size: 18px; }
+    .pic { overflow: hidden; }
+  }
+</style></head><body>
+<header class="topbar" id="top"><div class="crumbs" id="crumbs"></div>
+  <button id="back" disabled>Back</button></header>
+<div class="stage" id="stage">
+<svg viewBox="0 0 @@W@@ @@H@@" width="@@W@@" height="@@H@@" role="img" aria-label="Detroit permit clusters">@@SVG_BODY@@</svg>
+<div class="detail" id="detail">
+  <div class="pic"><div class="pan" id="pan"><img id="detail-img" alt=""></div></div>
+  <div class="sel-title" id="detail-title"></div>
+</div></div>
+<div id="tip"></div>
+<script>
+  // Two levels: the city and one cluster. A neighborhood picked on the map goes to the page's drawings.
+  const CENTERS = @@CENTERS@@, W = @@W@@, VIEWS = @@VIEWS@@, COUNTS = @@NB_COUNTS@@, CLUSTER_HOODS = @@CLUSTER_HOODS@@;
+  const stage = document.getElementById('stage'), svg = stage.querySelector('svg');
+  const crumbs = document.getElementById('crumbs'), back = document.getElementById('back');
+  const img = document.getElementById('detail-img'), cap = document.getElementById('detail-title'), tip = document.getElementById('tip');
+  const SEP = '<span class="sep">&gt;&gt;</span>';
+  let cluster = null;
+  const lab = (id) => document.querySelector(`.lab[data-id="${id}"]`);
+  const clearOn = () => document.querySelectorAll('.cl.on, .lab.on').forEach((e) => e.classList.remove('on'));
+  const caption = (units, permits) =>
+    `<span>units:</span><span class="num">${units}</span><span>permits:</span><span class="num">${permits}</span>`;
+  // The reader's own zoom on the city map (pinch, drag, trackpad): scale k, then shift (tx, ty) in px,
+  // applied to the svg from its top-left corner. 1, 0, 0 = the whole city.
+  const view = { k: 1, tx: 0, ty: 0 };
+  function zoomTo(cx, cy) {   // zoom the city map toward a point, under the cluster view as it fades in
+    // The measurements below include the reader's zoom; dividing by view.k and taking off view.tx/ty
+    // gives the map's position as if unzoomed, which is what this math assumes.
+    const z = 7, m = svg.getScreenCTM(), r = svg.getBoundingClientRect(), box = stage.getBoundingClientRect();
+    const px = (m.a * cx + m.e - r.left) / view.k, py = (m.d * cy + m.f - r.top) / view.k;
+    const offX = r.left - box.left - view.tx, offY = r.top - box.top - view.ty;
+    Object.assign(view, { k: 1, tx: 0, ty: 0 });   // the cluster view replaces the reader's zoom
+    svg.style.transform = `translate(${box.width / 2 - offX - px * z}px, ${box.height / 2 - offY - py * z}px) scale(${z})`;
+    stage.classList.add('zoomed');
+  }
+  function show(c) {   // c = a cluster id, or null for the city
+    cluster = c; clearOn(); tip.style.display = 'none';
+    Object.assign(pview, { k: 1, tx: 0, ty: 0 }); pan.style.transform = '';
+    if (c == null) { stage.classList.remove('zoomed'); svg.style.transform = ''; crumbs.innerHTML = ''; back.disabled = true; return; }
+    const v = VIEWS[c];
+    zoomTo(...CENTERS[c]);
+    document.querySelector(`.cl[data-id="${c}"]`).classList.add('on'); lab(c)?.classList.add('on');
+    img.src = v.file; img.alt = `${v.hood}, ${v.street}: permit drawings among existing buildings`;
+    cap.innerHTML = caption(v.units, v.permits);
+    crumbs.innerHTML = `<a data-go="city">Detroit</a>${SEP}${v.hood}${SEP}<span class="here">${v.street} Cluster</span>`;
+    back.disabled = false;
+  }
+  // ── Zoom and pan: the city map, and the picture in a cluster view ──
+  //   phone: pinch to zoom, one finger to drag; trackpad: pinch to zoom, two-finger scroll to drag.
+  // Zoom runs from 1x (unzoomed) to MAX_K, and the view can't be dragged off its area. A drag ends
+  // without a click, so letting go over a cluster doesn't open it.
+  // Each has its own zoom state: view (the city map, also read by zoomTo) and pview (the picture).
+  const MAX_K = 8;
+  const pview = { k: 1, tx: 0, ty: 0 };
+  const atCity = () => cluster == null;
+  const pan = document.getElementById('pan');
+  const cur = () => (atCity() ? { el: svg, v: view } : { el: pan, v: pview });   // what a gesture moves now
+  const origin = () => {   // that element's unzoomed top-left, relative to the stage
+    const { el, v } = cur(), r = el.getBoundingClientRect(), box = stage.getBoundingClientRect();
+    return { x: r.left - box.left - v.tx, y: r.top - box.top - v.ty, box };
+  };
+  function setView(k, tx, ty) {
+    const { el, v } = cur(), w = el.clientWidth, h = el.clientHeight;
+    k = Math.min(MAX_K, Math.max(1, k));
+    if (atCity()) {   // the map: no gap at the left, right or top edge; the bottom may run off, as unzoomed
+      const { y: oy, box } = origin();
+      tx = Math.min(0, Math.max(box.width - k * w, tx));
+      ty = Math.min(0, Math.max(Math.min(0, box.height - oy - k * h), ty));
+    } else {          // the picture: it always covers its own area
+      tx = Math.min(0, Math.max((1 - k) * w, tx));
+      ty = Math.min(0, Math.max((1 - k) * h, ty));
+    }
+    Object.assign(v, { k, tx, ty });
+    el.style.transform = k === 1 && tx === 0 && ty === 0 ? '' : `translate(${tx}px, ${ty}px) scale(${k})`;
+  }
+  function zoomAt(sx, sy, k) {   // zoom to k, keeping the point under (sx, sy) (stage px) in place
+    const { v } = cur(), o = origin();
+    k = Math.min(MAX_K, Math.max(1, k));
+    const lx = (sx - o.x - v.tx) / v.k, ly = (sy - o.y - v.ty) / v.k;
+    setView(k, sx - o.x - lx * k, sy - o.y - ly * k);
+  }
+  const local = (e) => { const b = stage.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  let endTimer;
+  const gesturing = () => {   // no transition while the reader is moving the map
+    stage.classList.add('gesturing'); clearTimeout(endTimer);
+    endTimer = setTimeout(() => stage.classList.remove('gesturing'), 150);
+  };
+
+  // fingers (and mouse drags), via pointer events
+  const pts = new Map();   // pointerId -> latest position
+  let pinch = null, dragged = false, travel = 0;
+  stage.addEventListener('pointerdown', (e) => {
+    pts.set(e.pointerId, local(e)); dragged = false; travel = 0;
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: cur().v.k };
+    }
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    const prev = pts.get(e.pointerId), p = local(e), v = cur().v;
+    pts.set(e.pointerId, p);
+    if (pts.size === 2 && pinch) {   // pinch: zoom about the midpoint, which also pans with the fingers
+      const [a, b] = [...pts.values()];
+      zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d);
+      setView(v.k, v.tx + (p.x - prev.x) / 2, v.ty + (p.y - prev.y) / 2);   // this finger moved the midpoint by half its move
+      dragged = true; gesturing();
+    } else if (pts.size === 1 && v.k > 1) {   // one finger (or a held mouse button) on a zoomed view: drag it
+      setView(v.k, v.tx + p.x - prev.x, v.ty + p.y - prev.y);
+      travel += Math.hypot(p.x - prev.x, p.y - prev.y);
+      if (travel > 4) dragged = true;   // a few px of wobble still counts as a tap
+      gesturing();
+    }
+  });
+  const lift = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
+  stage.addEventListener('pointerup', lift);
+  stage.addEventListener('pointercancel', lift);
+  stage.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') lift(e); });   // released outside the map
+  stage.addEventListener('click', (e) => { if (dragged) { e.stopPropagation(); dragged = false; } }, true);
+
+  // trackpad / mouse wheel: pinch (sent as a wheel with ctrlKey) zooms, a two-finger scroll pans
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault(); gesturing();
+    const p = local(e), v = cur().v;
+    if (e.ctrlKey) zoomAt(p.x, p.y, v.k * Math.exp(-e.deltaY / 100));
+    else setView(v.k, v.tx - e.deltaX, v.ty - e.deltaY);
+  }, { passive: false });
+  // Safari's trackpad pinch arrives as gesture events instead
+  let gk = 1;
+  stage.addEventListener('gesturestart', (e) => { e.preventDefault(); gk = cur().v.k; });
+  stage.addEventListener('gesturechange', (e) => {
+    e.preventDefault(); gesturing();
+    const p = local(e); zoomAt(p.x, p.y, gk * e.scale);
+  });
+
+  new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', document.getElementById('top').offsetHeight + 'px'))
+    .observe(document.getElementById('top'));
+
+  // ── Phones: frame the cluster picture on its permit buildings ──
+  // VIEWS[c].focus is the box around the permit buildings, as shares of the picture (left, top, right,
+  // bottom; map.cpp measures it from their colors). The picture is scaled so that box is as large as
+  // fits in the area (less a MARGIN each side, and never past MAX_SCALE screen px per picture px), then
+  // moved so the box's center is the area's center. Elsewhere, and without a box, the picture just
+  // fills the area as before (cover).
+  const MARGIN = 0.06, MAX_SCALE = 2;
+  const phone = matchMedia('(max-width: 600px)');
+  function fitPicture() {
+    const f = cluster != null && VIEWS[cluster] && VIEWS[cluster].focus;
+    img.style.cssText = '';
+    if (!phone.matches || !f || f.length !== 4 || !img.naturalWidth) return;
+    // the space for the buildings: the full width, from the legend line (top) to the bottom of the frame
+    const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head')) || 0;
+    const W = pan.clientWidth, H = pan.clientHeight - top, iw = img.naturalWidth, ih = img.naturalHeight;
+    const bw = (f[2] - f[0]) * iw, bh = (f[3] - f[1]) * ih;               // the box, in picture px
+    const s = Math.min(W * (1 - 2 * MARGIN) / bw, H * (1 - 2 * MARGIN) / bh, MAX_SCALE);
+    const cx = (f[0] + f[2]) / 2 * iw, cy = (f[1] + f[3]) / 2 * ih;       // the box's center, in picture px
+    Object.assign(img.style, { inset: 'auto', objectFit: 'fill', left: W / 2 - cx * s + 'px', top: top + H / 2 - cy * s + 'px',
+                               width: iw * s + 'px', height: ih * s + 'px' });
+  }
+  img.addEventListener('load', fitPicture);
+  new ResizeObserver(fitPicture).observe(pan);
+  crumbs.addEventListener('click', (e) => { if (e.target.dataset.go === 'city') show(null); });
+  back.addEventListener('click', () => show(null));
+  document.querySelectorAll('.cl').forEach((g) => {
+    const id = g.dataset.id;
+    g.addEventListener('mouseenter', () => lab(id)?.classList.add('hov'));
+    g.addEventListener('mouseleave', () => lab(id)?.classList.remove('hov'));
+    g.addEventListener('click', () => { if (VIEWS[id]) show(id); });
+  });
+  const embedded = window.parent !== window;
+  document.querySelectorAll('.nb').forEach((p) => {
+    const n = p.dataset.name;
+    if ((COUNTS[n] || [0, 0])[1] > 0) p.classList.add('go');   // has permits: can be picked
+    p.addEventListener('mousemove', (e) => {
+      const [u, pm] = COUNTS[n] || [0, 0];
+      tip.innerHTML = `<div class="nm">${n}</div><div class="g">${caption(u, pm)}</div>`;
+      tip.style.display = 'block'; tip.style.left = (e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 14) + 'px';
+    });
+    p.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+    // clicking the neighborhood (outside its cluster outlines) opens its drawings on the page
+    p.addEventListener('click', () => { if (embedded && p.classList.contains('go')) window.parent.postMessage({ gotoDrawings: n }, '*'); });
+  });
+  // Embedded in /permits: the page's Back drives this map; an (unfaded) neighborhood row opens its cluster.
+  if (embedded) {
+    back.style.display = 'none';
+    const tell = () => window.parent.postMessage({ cityMapBack: !back.disabled }, '*');
+    new MutationObserver(tell).observe(back, { attributes: true });
+    tell();
+    window.parent.postMessage({ clusterHoods: CLUSTER_HOODS }, '*');
+    window.addEventListener('message', (e) => {
+      if (e.data === 'cityMapBack' && !back.disabled) back.click();
+      if (e.data && 'headH' in e.data) {
+        document.documentElement.style.setProperty('--head', e.data.headH + 'px');
+        fitPicture();   // the legend line moved: re-center the buildings below it
+      }
+      if (e.data && 'select' in e.data) {   // the largest cluster in that neighborhood (lowest id = most units)
+        const id = Object.keys(VIEWS).map(Number).sort((a, b) => a - b).find((k) => VIEWS[k].hood === e.data.select);
+        show(id ?? null);
+      }
+    });
+  }
+</script></body></html>
