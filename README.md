@@ -19,6 +19,7 @@ This project performs an hourly scrape of the Detroit Open Data Portal to filter
 This project contains an interactive visualization of the impact on commuting from a theoretical commuter (or inter-city) rail alignment through Metro Detroit broken down by mode of travel. It is produced from Census LODES commuting data.
 
 **Homicide tracker.**
+[Page][7]
 
 This project provides a year-to-date count of homicides for as many cities over 200,000 residents as have a semi-consistent method of live tracking. Counts are collected through various methods depending on the type of source available.
 
@@ -50,6 +51,7 @@ This is my latest architecture portfolio.
 [4]: https://davidrsite.vercel.app/projects/room_radio_indexing/
 [5]: https://davidrsite.vercel.app/maps
 [6]: https://davidrsite.vercel.app/architecture
+[7]: https://homicide-tracker.vercel.app
 [8]: data_processing/permits
 [9]: data_processing/transit
 
