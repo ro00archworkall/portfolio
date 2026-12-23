@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-82.9797232,42.391006],[-82.9771248,42.3919574],[-82.9765938,42.3911681],[-82.9787487,42.3903791],[-82.9797232,42.391006]]]},"properties":{"parcel_id":"21046202-5","address":"5250 CONNER"}}]}

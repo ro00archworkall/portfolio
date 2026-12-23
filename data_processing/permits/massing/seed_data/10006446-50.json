@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.0824508,42.3363831],[-83.0820864,42.3364982],[-83.0817973,42.3359932],[-83.0821605,42.335879],[-83.0824508,42.3363831]]]},"properties":{"parcel_id":"10006446-50","address":"3075 16TH ST"}}]}

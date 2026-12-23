@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.0221794,42.4291953],[-83.0220687,42.4291977],[-83.022058,42.4288989],[-83.0221686,42.4288965],[-83.0221794,42.4291953]]]},"properties":{"parcel_id":"17004483.","address":"8097 STOCKTON"}}]}

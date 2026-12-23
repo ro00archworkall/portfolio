@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.1370357,42.4183197],[-83.1374319,42.4183119],[-83.1374445,42.4185724],[-83.1370484,42.4185802],[-83.1370357,42.4183197]]]},"properties":{"parcel_id":"02003781.","address":"17181 BIRCHCREST"}}]}

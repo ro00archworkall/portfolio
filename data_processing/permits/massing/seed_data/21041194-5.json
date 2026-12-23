@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-82.9769913,42.3653628],[-82.9764972,42.3655507],[-82.9763794,42.3653799],[-82.9768736,42.365192],[-82.9769913,42.3653628]]]},"properties":{"parcel_id":"21041194-5","address":"1459 MONTCLAIR"}}]}

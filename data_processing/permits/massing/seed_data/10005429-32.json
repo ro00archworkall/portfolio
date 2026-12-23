@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.0810932,42.3372402],[-83.0807288,42.3373544],[-83.0805204,42.3369851],[-83.0808836,42.3368708],[-83.0810932,42.3372402]]]},"properties":{"parcel_id":"10005429-32","address":"3106 15TH ST"}}]}

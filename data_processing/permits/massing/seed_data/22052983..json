@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.1999094,42.3749614],[-83.1994325,42.3749675],[-83.1994288,42.3748715],[-83.1999063,42.3748658],[-83.1999094,42.3749614]]]},"properties":{"parcel_id":"22052983.","address":"12008 MONTROSE"}}]}

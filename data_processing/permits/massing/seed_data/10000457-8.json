@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.0882396,42.3456499],[-83.0880737,42.3453621],[-83.0882775,42.3452979],[-83.0884435,42.3455857],[-83.0882396,42.3456499]]]},"properties":{"parcel_id":"10000457-8","address":"2455 W FOREST"}}]}

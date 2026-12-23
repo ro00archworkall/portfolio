@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.1378386,42.4185235],[-83.1374425,42.4185313],[-83.1374145,42.4179554],[-83.1378106,42.4179476],[-83.1378386,42.4185235]]]},"properties":{"parcel_id":"02003788-92","address":"17180 OAK DR"}}]}

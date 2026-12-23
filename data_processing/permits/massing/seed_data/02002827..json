@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.1316509,42.430799],[-83.1307461,42.4308247],[-83.1307276,42.430413],[-83.1316324,42.4303873],[-83.1316509,42.430799]]]},"properties":{"parcel_id":"02002827.","address":"18950 FAIRWAY DR"}}]}

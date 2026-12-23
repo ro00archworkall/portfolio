@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.052091,42.3457623],[-83.0515447,42.3459973],[-83.0512922,42.3456301],[-83.0518038,42.3454102],[-83.052091,42.3457623]]]},"properties":{"parcel_id":"01000724-30","address":"301 EDMUND PL"}}]}

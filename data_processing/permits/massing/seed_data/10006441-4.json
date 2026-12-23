@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.0824864,42.3364463],[-83.0826617,42.3367524],[-83.0822985,42.3368667],[-83.0821232,42.3365606],[-83.0824864,42.3364463]]]},"properties":{"parcel_id":"10006441-4","address":"3107 16TH ST"}}]}

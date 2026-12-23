@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.2274381,42.390937],[-83.2274341,42.3908136],[-83.2279151,42.390803],[-83.2279192,42.3909265],[-83.2274381,42.390937]]]},"properties":{"parcel_id":"22085198.","address":"14241 ARTESIAN"}}]}

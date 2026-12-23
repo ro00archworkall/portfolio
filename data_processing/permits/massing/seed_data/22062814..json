@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.2097429,42.3943132],[-83.2097342,42.3941441],[-83.2102396,42.394134],[-83.210248,42.3942992],[-83.2097429,42.3943132]]]},"properties":{"parcel_id":"22062814.","address":"14505 WOODMONT"}}]}

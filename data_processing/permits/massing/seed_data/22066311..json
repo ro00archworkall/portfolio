@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.2123243,42.3936101],[-83.2123165,42.3934592],[-83.2128714,42.3934439],[-83.2128791,42.3935947],[-83.2123243,42.3936101]]]},"properties":{"parcel_id":"22066311.","address":"14437 ABINGTON"}}]}

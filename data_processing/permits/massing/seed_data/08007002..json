@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.0791226,42.3480268],[-83.0788941,42.3480989],[-83.0788433,42.3480074],[-83.0790705,42.3479361],[-83.0791226,42.3480268]]]},"properties":{"parcel_id":"08007002.","address":"4446 AVERY"}}]}

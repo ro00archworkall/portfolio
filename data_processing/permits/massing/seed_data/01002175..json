@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.071544624,42.374431637],[-83.071445625,42.3744678420001],[-83.071257451,42.3741852310001],[-83.071356451,42.3741490260001],[-83.071544624,42.374431637]]]},"properties":{"parcel_id":"01002175.","address":"282 SMITH"}}]}

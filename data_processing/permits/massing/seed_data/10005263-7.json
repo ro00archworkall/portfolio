@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.0804748,42.3370529],[-83.0799807,42.3372076],[-83.0796786,42.3366769],[-83.0801728,42.3365222],[-83.0804748,42.3370529]]]},"properties":{"parcel_id":"10005263-7","address":"3081 14TH ST"}}]}

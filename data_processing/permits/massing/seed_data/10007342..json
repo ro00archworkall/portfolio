@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.0905591,42.3465712],[-83.0900365,42.3467374],[-83.0899927,42.3466604],[-83.0905153,42.3464951],[-83.0905591,42.3465712]]]},"properties":{"parcel_id":"10007342.","address":"4696 18TH ST"}}]}

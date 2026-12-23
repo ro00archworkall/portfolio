@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.0921287,42.3367292],[-83.0918236,42.336826],[-83.0917868,42.3367627],[-83.092092,42.3366669],[-83.0921287,42.3367292]]]},"properties":{"parcel_id":"12007175.","address":"3565 JEFFRIES"}}]}

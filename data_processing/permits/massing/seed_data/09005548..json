@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.0704256,42.4064706],[-83.0703327,42.406506],[-83.070167,42.406261],[-83.0702599,42.4062256],[-83.0704256,42.4064706]]]},"properties":{"parcel_id":"09005548.","address":"2134 HALLECK"}}]}

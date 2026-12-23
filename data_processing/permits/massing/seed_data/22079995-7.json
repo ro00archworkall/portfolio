@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.224783,42.4196583],[-83.2247867,42.419768],[-83.2243573,42.4197773],[-83.2243536,42.4196676],[-83.224783,42.4196583]]]},"properties":{"parcel_id":"22079995-7","address":"17530 GREENVIEW"}}]}

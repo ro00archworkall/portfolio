@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-83.2352917,42.4113429],[-83.2353019,42.4115074],[-83.2347837,42.411518],[-83.2347735,42.4113535],[-83.2352917,42.4113429]]]},"properties":{"parcel_id":"22093073.","address":"16610 WESTMORELAND"}}]}
