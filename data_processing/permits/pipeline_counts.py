@@ -92,10 +92,10 @@ CTE_Fields AS (
         -- Building 1.01A) has 84 units, but its own use type and description say 42. It is the permit
         -- that paid the fees for Buildings 1.01A and 1.01B together, so the 84 looks like their combined
         -- count, and 1.01B (BLD2026-00839, 42 units) is counted again on its own. Applies only while the
-        -- city's field still reads 84; if they correct it, this does nothing. See CLAUDE.md.
+        -- city's field still reads 84; if they correct it, this does nothing. See README.md.
         -- Same kind of fix (2026-10-22): BLD2025-00655 (3106 15th St, "Phase III, Bldg TH") says 10 units in its
         -- unit field and use type, but its description builds an "8 Unit Townhouse Bldg (Eight 2 Bed/1.5 Bath
-        -- Units)". Uses 8 while the city's field still reads 10. See CLAUDE.md.
+        -- Units)". Uses 8 while the city's field still reads 10. See README.md.
         CASE WHEN record_id = 'BLD2026-00616' AND CAST("Number of Units" AS INTEGER) = 84 THEN 42
              WHEN record_id = 'BLD2025-00655' AND CAST("Number of Units" AS INTEGER) = 10 THEN 8
              ELSE "Number of Units" END AS Units,
@@ -116,7 +116,7 @@ CTE_Fields AS (
     FROM detroit_permits
     -- One-off removal (2026-10-22): BLD2026-01491 (1208 Woodward Ave, 1 unit) is the interior
     -- build-out of one condo on the 37th floor of a 45-story tower whose 97 units were permitted in
-    -- 2025 (BLD2024-01604); it adds no home. Stand-in until the 10% rule (see CLAUDE.md).
+    -- 2025 (BLD2024-01604); it adds no home. Stand-in until a general rule for partial renovations (see Limits in README.md).
     WHERE record_id IS NOT 'BLD2026-01491'
 )"""
 
