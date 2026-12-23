@@ -11,7 +11,7 @@
 // its permit count); overlapping circles merge; c counts rings, not passes; the units test also asks
 // that what a ring adds be comparable to what the cluster already has (shareOfPresent), so a house
 // doesn't join a big building just because the building alone clears the bar.
-// The numbers in Rules are first guesses, to be tuned (compare_clusters.py draws the results).
+// The numbers in Rules are first guesses, to be tuned.
 // Distance is between lot edges (edgeDistance = 1; 0 = lot centers, the rule until 2026-12-17). Still open: OPEN-3 which road names a
 // merged cluster.
 //
