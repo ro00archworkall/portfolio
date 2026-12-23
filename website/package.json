@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "node tools/normalize-bands.mjs && astro dev",
-    "build": "node tools/normalize-bands.mjs && astro build",
+    "build": "sh ../data_processing/permits/massing/vercel_cards.sh && bash ../data_processing/permits/citymap/build.sh && node tools/normalize-bands.mjs && astro build",
     "preview": "astro preview"
   },
   "dependencies": {
