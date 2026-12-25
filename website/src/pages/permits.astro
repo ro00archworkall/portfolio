@@ -1145,11 +1145,11 @@ import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: coun
           const multi = sorted;
           const single = [];
 
-        let nHTML = multi.map(([name, units]) => {
+        let nHTML = multi.map(([name, units], rank) => {
         const filled = units ? Math.max(1, Math.round((units / max) * BAR_MAX)) : 0;
         const empty = BAR_MAX - filled;
         const display = name.length > 29 ? name.slice(0, 28) + '…' : name;
-        return `<div class="n-row" data-hood="${name.replace(/"/g, '&quot;')}">
+        return `<div class="n-row" data-rank="${rank}" data-hood="${name.replace(/"/g, '&quot;')}">
             <span class="n-name">${display}</span>
             <span class="n-bar-cell"><span class="n-bar">${'*'.repeat(filled)}</span><span class="n-bar-empty">${'*'.repeat(empty)}</span></span>
             <span class="n-count">${units}</span>
@@ -1483,13 +1483,34 @@ import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: coun
     // Grey out every right-panel choice that would filter down to 0 units: the selection with that one choice
     // added must still count units (counted as the drawings' caption counts them). A selected row stays
     // clickable, so it can always be cleared.
+    // Dim the choices that would show nothing, and put the neighborhoods that still have units first.
+    // Counted from the permits in the dates in force, not from the drawings: a permit with no drawing
+    // still has units, so its neighborhood and type must not look empty.
     window.markEmpty = function markEmpty() {
-      const boxes = [...document.querySelectorAll('.drawing-box')].map((b) => ({ hood: b.dataset.neighborhood, per: unitsIn(b) || {} }));
-      const any = (f) => boxes.some((b) => (!f.hood || b.hood === f.hood) && (f.bucket ? b.per[f.bucket] || 0 : sumOf(b.per)) > 0);
+      const rows = (window.rangeRows || []).map((r) => ({
+        hood: (r.neighborhood || '').trim() || 'Unknown',
+        bucket: window.getTypeBucket?.(r.Units, r.New_use),
+        units: parseInt(r.Units) || 0,
+      }));
+      const any = (f) => rows.some((r) => (!f.hood || r.hood === f.hood) && (!f.bucket || r.bucket === f.bucket) && r.units > 0);
       document.querySelectorAll('[data-hood]:not(.drawing-box)').forEach((el) =>
         el.classList.toggle('is-empty', el.dataset.hood !== filters.hood && !any({ ...filters, hood: el.dataset.hood })));
       document.querySelectorAll('[data-bucket]').forEach((el) =>
         el.classList.toggle('is-empty', el.dataset.bucket !== filters.bucket && !any({ ...filters, bucket: el.dataset.bucket })));
+
+      // Order of the neighborhood list. With nothing dimmed it is the list's own order (data-rank, set when
+      // the list is drawn). When some are dimmed, the rest come first, largest figure first (ties keep
+      // their own order), and the dimmed ones follow in their own order.
+      const list = document.querySelector('#neighborhood-chart .chart-rows');
+      if (!list) return;
+      const hoodRows = [...list.querySelectorAll('.n-row[data-hood]')];
+      const rank = (el) => +el.dataset.rank, count = (el) => +el.querySelector('.n-count').textContent, off = (el) => el.classList.contains('is-empty');
+      const someOff = hoodRows.some(off);
+      const wanted = [...hoodRows].sort((x, y) => !someOff ? rank(x) - rank(y) : off(x) - off(y) || (off(x) ? 0 : count(y) - count(x)) || rank(x) - rank(y));
+      if (wanted.some((el, i) => el !== hoodRows[i])) {
+        wanted.forEach((el) => list.append(el));
+        document.getElementById('neighborhood-chart').scrollTop = 0;   // the order changed: show its top
+      }
     }
     // The dates changed (first script): they count as a level only when they are not the ones the page
     // opens on, so Back returns to those. The charts were just redrawn, so the drawings follow.
