@@ -110,7 +110,11 @@ CTE_Fields AS (
         "Submitted Date"                   AS SD,
         SUBSTR("Zoning Designation", 1, 2) AS ZD,
         "Contractor Estimated Cost"        AS CEC,
-        neighborhood,
+        -- One-off data correction (2026-12-25): the city leaves the neighborhood blank on both permits for
+        -- 321 Edmund Pl (BLD2026-00769, 57 units, and BLD2025-01774). Their coordinates fall inside the Brush
+        -- Park outline. Applies only while the city's field is still blank.
+        CASE WHEN record_id IN ('BLD2026-00769', 'BLD2025-01774') AND TRIM(COALESCE(neighborhood, '')) = ''
+             THEN 'Brush Park' ELSE neighborhood END AS neighborhood,
         council_district,
         zip_code
     FROM detroit_permits

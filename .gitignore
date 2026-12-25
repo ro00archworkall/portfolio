@@ -7,7 +7,7 @@ dist/
 .astro/
 
 # brightness-corrected band photos (made by: tools/normalize-bands.mjs)
-src/normalized/
+website/src/normalized/
 
 # downloaded tools (made by: npm install)
 node_modules/

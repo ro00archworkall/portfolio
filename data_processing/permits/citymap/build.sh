@@ -18,15 +18,15 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 MASSING="$(cd "$HERE/../massing" && pwd)"                                  # the drawing program
 SITE="$(cd "$HERE/../../../website/public/projects/permits" && pwd)"      # the website's permit folder
 CACHE="$HERE/cache"
-OUT="$SITE/citymap"
-CSV="$SITE/permits_passed.csv"
+CSV="${1:-$SITE/permits_passed.csv}"     # the permits to draw: all of them, or one period's (filter_dates.cpp)
+OUT="${2:-$SITE/citymap}"                # where this map goes
 mkdir -p "$CACHE/cpp" "$CACHE/city" "$OUT/clusters"
 
 # 0. the C++ drawings, from a private build of massing/ (its data/ folder is shared, not copied)
 cd "$CACHE/cpp"
 ln -sfn "$MASSING/data" data
 g++ -std=c++17 -O1 -I"$MASSING" "$MASSING/main.cpp" -o massing
-rm -rf drawings
+rm -rf drawings && mkdir drawings      # made here so a period with no permits yet (early January) still builds
 ./massing --csv="$CSV" --scaled --true-north --out=drawings --all       >  run.log
 ./massing --csv="$CSV" --scaled --true-north --out=drawings --composite >> run.log
 rm -rf drawings/townhome_buildings drawings/context_test

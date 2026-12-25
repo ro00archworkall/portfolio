@@ -1,7 +1,7 @@
 ---
 import fs from 'node:fs';
 import path from 'node:path';
-import PipelineRule from '../components/PipelineRule.astro';
+import PermitDateWindow from '../components/PermitDateWindow.astro';
 
 // ── Massing drawings (prototype) ─────────────────────────────────────────
 // One at-scale SVG per building (or per site composite), written by the C++
@@ -50,7 +50,6 @@ const compositeParcels = new Set(drawingsAll.filter((d) => d.composite).map((d) 
 const drawings = drawingsAll
   .filter((d) => d.composite || !compositeParcels.has(d.parcel))
   .sort((a, b) => b.units - a.units || a.src.localeCompare(b.src));
-import { PIPELINE, PIPELINE_ENTRY, PIPELINE_EXIT } from '../components/permit-pipeline';
 
 // last_updated.txt is written by the Raspberry Pi pipeline at the end of each run
 // (ISO 8601 with offset, e.g. 2026-06-04T13:00:31-04:00). Reading it here makes the
@@ -62,64 +61,6 @@ try {
 } catch {
   buildDate = new Date();
 }
-// ── Column widths ────────────────────────────────────────────────────────
-// The diagram is monospace on a fixed canvas, so the widest value and the
-// widest result are exact functions of the data. Sizing each column to its
-// widest member puts that column's right edge as far LEFT as it can go while
-// still fitting every entry — and a longer string later re-fits the column
-// rather than clipping.
-//
-// Measured: 'Courier New' advances exactly 0.6em per character here.
-// These constants MIRROR the matching CSS values. Change one, change both.
-const MONO_ADVANCE = 0.6;
-const OPERAND_SIZE = 0.98;   // --operand-size
-const OPERAND_PAD  = 0.42;   // .operand horizontal padding
-const OP_SIZE      = 0.62;   // --op-size
-const OP_TRACKING  = 0.06;   // .op letter-spacing, in em
-const OP_PAD       = 0.34;   // .op horizontal padding
-const OUTCOME_SIZE = 0.8;    // .outcome font-size
-const OUTCOME_PAD  = 0.4;    // .outcome horizontal padding
-const CARET_W      = 0.73;   // .operand-drawer gap + caret glyph
-const OP_STRETCH   = 1.6;    // slack past the longest operator, so its swatch
-                             // still visibly bridges toward the value column
-
-const allRules = PIPELINE.flatMap((section) =>
-  section.nodes.flatMap((node) => (node.kind === 'and' ? node.rules : [node]))
-);
-
-// Subject column: right-aligned text, so every operator's text starts on one x.
-// Grouped rows are enclosed rather than indented, so they need no allowance.
-const subjectWidth = Math.max(...allRules.map((rule) =>
-  rule.subject.length * MONO_ADVANCE * OPERAND_SIZE + 2 * OPERAND_PAD
-));
-
-// Widest operator text, which sets how much of .lhs the chip needs at minimum.
-const operatorWidth = Math.max(...allRules.map((rule) =>
-  rule.op.name.length * MONO_ADVANCE * OP_SIZE
-  + rule.op.name.length * OP_TRACKING * OP_SIZE
-  + 2 * OP_PAD
-));
-
-const lhsWidth = subjectWidth + operatorWidth + OP_STRETCH;
-
-// No rule trails a clause inline any more, so every value can run to one edge.
-const valueWidth = Math.max(...allRules.map((rule) =>
-  (rule.object?.length ?? 0) * MONO_ADVANCE * OPERAND_SIZE
-  + 2 * OPERAND_PAD
-  + (rule.drawer ? CARET_W : 0)
-));
-
-const outcomeWidth = Math.max(...allRules.map((rule) =>
-  rule.result.text.length * MONO_ADVANCE * OUTCOME_SIZE + 2 * OUTCOME_PAD
-));
-
-const flowVars = [
-  `--subject-w:${subjectWidth.toFixed(2)}rem`,
-  `--lhs-w:${lhsWidth.toFixed(2)}rem`,
-  `--value-w:${valueWidth.toFixed(2)}rem`,
-  `--outcome-w:${outcomeWidth.toFixed(2)}rem`,
-].join(';');
-
 const lastUpdated = buildDate.toLocaleString('sv-SE', {
   year: 'numeric',
   month: '2-digit',
@@ -569,324 +510,6 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
   .t-bar   { color: #1d9e75; letter-spacing: -0.15em; font-size: 1.1rem; overflow: hidden; }
   .t-count { color: #f0ede6; font-size: 1.1rem; text-align: left;}
 
-  /* ══ PIPELINE DIAGRAM ════════════════════════════════
-     Grammar: each rule is one contiguous inverted "condition band"
-     (operand / operator chip / operand butted edge to edge, no gaps),
-     followed by a fixed-width outcome column so consequences align
-     vertically down the diagram, then the live count badge.
-
-     Operator color encodes the KIND of test; outcome color encodes what
-     happens to the permit. The two scales are deliberately independent.
-     ═════════════════════════════════════════════════════ */
-  .flow {
-    --band-h: 1.85rem;        /* height of a condition band */
-    --operand-size: 0.98rem;
-    --op-size: 0.62rem;       /* operator chip is demoted, not equal */
-    /* Absolute, not a percentage: percentage padding resolves against the
-       containing block's WIDTH, which would blow the chip out of the band. */
-    --swatch-h: 0.4rem;       /* colored fill in the chip's lower portion */
-    --lhs-w: 10.4rem;         /* subject + operator; fixed, so values column.
-                                 mirrored by LHS_W in the frontmatter */
-    /* Both feed grid-template-columns, so both are px — see the note on .stage.
-       --outcome-w is measured from the data and set inline on this element
-       (see flowVars); the value below is only a fallback. */
-    --outcome-w: calc(15.4 * var(--rem-px));
-    --badge-w: calc(3.4 * var(--rem-px));
-
-    /* operator scale — the kind of test applied */
-    --op-in:   #6db86d;
-    --op-like: #e8c547;
-    --op-eq:   #5aa9e6;
-    --op-is:   #5aa9e6;
-    --op-gt:   #e0875a;
-
-    /* outcome scale — what happens to the permit */
-    --res-null:     #e24b4a;
-    --res-exclude:  #e24b4a;
-    --res-classify: #1d9e75;
-    --res-enrich:   #378add;
-    --res-dedup:    #7f77dd;
-    --res-pending:  #3f3f3a;
-
-    width: 100%;
-  }
-
-  /* ── TERMINALS (Permit / Complete) ───────────────────── */
-  .terminal {
-    font-family: 'Inter', sans-serif;
-    font-weight: 700;
-    font-size: 1.05rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: #1a1a1a;
-    background: #f0ede6;
-    display: inline-block;
-    padding: 0.14rem 0.7rem;
-    margin: 0.3rem 0;
-  }
-
-  /* ── CTE SECTION ─────────────────────────────────────── */
-  .cte { display: block; }
-
-  .cte-head {
-    display: flex;
-    align-items: baseline;
-    gap: 0.45rem;
-    width: 100%;
-    padding: 0.5rem 0 0.28rem;
-    background: none;
-    border: 0;
-    border-bottom: 1px solid #2e2e2e;
-    color: #5a7fa8;
-    font-family: 'Courier New', Courier, monospace;
-    font-size: max(9px, 0.8rem);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    text-align: left;
-    cursor: pointer;
-  }
-  .cte-head:hover { color: #7fa3cc; border-bottom-color: #44546a; }
-
-  .cte-caret {
-    display: inline-block;
-    font-size: max(9px, 0.7rem);
-    transition: transform 0.12s ease;
-  }
-  .cte-head[aria-expanded="false"] .cte-caret { transform: rotate(-90deg); }
-
-  .cte-name { font-weight: 700; }
-  .cte-note { color: #4a5a6a; letter-spacing: 0.08em; }
-
-  .cte-body { padding: 0.3rem 0 0.5rem; }
-  .cte-body[hidden] { display: none; }
-
-  /* ── RULE ROW ────────────────────────────────────────── */
-  /* Fixed outcome/badge tracks (not max-content) so every row's outcome
-     block starts at the same x, which is what makes the column read. */
-  .rule {
-    display: grid;
-    grid-template-columns: 1fr var(--outcome-w) var(--badge-w);
-    grid-template-areas: 'cond outcome badge' 'drawer drawer drawer';
-    align-items: center;
-    column-gap: 0.5rem;
-    margin-bottom: 0.16rem;
-  }
-
-  /* ── CONDITION BAND ──────────────────────────────────── */
-  /* inline-flex with no gap: the operand boxes and the operator chip butt
-     directly against each other, so the band is solid edge to edge. */
-  /* Shrink-to-fit: value boxes are trimmed to their own text, so the band's
-     right edge is ragged. Only the left edges are held in column — by .lhs. */
-  .cond {
-    grid-area: cond;
-    display: flex;
-    align-items: stretch;
-    justify-self: start;
-    width: max-content;
-    max-width: 100%;
-    min-width: 0;
-    height: var(--band-h);
-  }
-
-  /* AND-group members are indented so the `&&` label can outdent past them
-     and anchor the group's top-left corner. Indenting only .cond — not the
-     row — keeps the outcome and badge tracks aligned with the flat rows. */
-  /* A group is enclosed rather than indented: each member draws the dashed
-     side edges, and the first/last members close the top and bottom. The dark
-     gap left between members reads as the divider rule. */
-  /* Drawn as an overlay rather than as borders on .cond itself. A real border
-     occupies layout, and compensating for it with a negative margin cannot be
-     exact: Chrome snaps border widths to whole device pixels under the stage's
-     zoom, so a 2px border can render as 1 and the compensation over-corrects,
-     dragging grouped rows off the operator column. An absolutely positioned
-     overlay costs no layout at all, so the columns simply hold. */
-  .rule-grouped .cond { position: relative; }
-  .rule-grouped .cond::after {
-    content: '';
-    position: absolute;
-    left: -4px;
-    right: -4px;
-    top: 0;
-    bottom: 0;
-    border-left: 2px dashed #f0ede6;
-    border-right: 2px dashed #f0ede6;
-    pointer-events: none;
-  }
-  .rule-grouped.group-first .cond::after { border-top: 2px dashed #f0ede6; }
-  .rule-grouped.group-last  .cond::after { border-bottom: 2px dashed #f0ede6; }
-
-  /* ── SUBJECT + OPERATOR ──────────────────────────────── */
-  /* Fixed width: the subject takes what it needs and the operator chip
-     stretches across the remainder, so its swatch bridges the gap and every
-     value starts on the same column. min-width keeps a long subject/operator
-     pair from clipping — such a row pushes its value right rather than
-     truncating, which shows up rather than hiding. */
-  .lhs {
-    display: flex;
-    align-items: stretch;
-    flex: 0 0 var(--lhs-w);
-    width: var(--lhs-w);
-    min-width: max-content;
-  }
-
-  /* Fixed-width subject box with its text pushed right, so it sits flush
-     against the operator and every operator's text starts on one x. */
-  .operand-subject {
-    flex: 0 0 auto;
-    width: var(--subject-w);
-    justify-content: flex-end;
-  }
-
-  /* Every value box runs out to the same edge — the widest value's, which is
-     the leftmost edge that still fits them all. */
-  .operand-value { flex: 0 0 auto; width: var(--value-w); }
-
-  .operand {
-    display: flex;
-    align-items: center;
-    background: #f0ede6;
-    color: #1a1a1a;
-    font-family: 'Courier New', Courier, monospace;
-    font-size: var(--operand-size);
-    font-weight: 700;
-    padding: 0 0.42rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    border: 0;
-  }
-
-  /* ── OPERATOR CHIP ───────────────────────────────────── */
-  /* Sits flush in the seam. Text is smaller and bottom-aligned — demoted
-     relative to the operands — and the tone color fills the lower portion. */
-  .op {
-    position: relative;
-    display: flex;
-    align-items: flex-end;
-    background: #1a1a1a;
-    color: #f0ede6;
-    font-family: 'Courier New', Courier, monospace;
-    font-size: max(9px, var(--op-size));
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    padding: 0 0.34rem calc(var(--swatch-h) + 0.12rem);
-    white-space: nowrap;
-    line-height: 1;
-    /* Grows into the gap; the text stays pinned left, immediately after the
-       subject, while the swatch below spans the whole stretched width. */
-    flex: 1 1 auto;
-    justify-content: flex-start;
-  }
-
-  .op::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: var(--swatch-h);
-    background: var(--swatch);
-  }
-
-  .op-in   { --swatch: var(--op-in); }
-  .op-like { --swatch: var(--op-like); }
-  .op-eq   { --swatch: var(--op-eq); }
-  .op-is   { --swatch: var(--op-is); }
-  .op-gt   { --swatch: var(--op-gt); }
-
-  /* ── DRAWER TRIGGER ──────────────────────────────────── */
-  .operand-drawer { cursor: pointer; gap: 0.3rem; }
-  .operand-drawer:hover { background: #fff; }
-  .operand-caret { font-size: max(9px, 0.72rem); color: #5a7fa8; }
-  .operand-drawer[aria-expanded="true"] .operand-caret { transform: rotate(180deg); }
-
-  .drawer {
-    grid-area: drawer;
-    display: none;
-    padding: 0.28rem 0 0.4rem 0.5rem;
-    margin-bottom: 0.2rem;
-    border-left: 2px solid #2e2e2e;
-    color: #6a675e;
-    font-size: max(9px, 0.7rem);
-    line-height: 1.7;
-  }
-  .drawer.open { display: block; }
-  .drawer span { display: inline-block; margin-right: 0.7rem; }
-
-  /* ── OUTCOME BLOCK ───────────────────────────────────── */
-  /* Every result box fills the column, whose width is the widest result's text
-     (see outcomeWidth) — so all result boxes end on that text's right edge,
-     and all result text starts on the column's left edge. */
-  .outcome {
-    grid-area: outcome;
-    display: flex;
-    align-items: center;
-    height: var(--band-h);
-    padding: 0 0.4rem;
-    font-family: 'Courier New', Courier, monospace;
-    font-size: max(9px, 0.8rem);
-    font-weight: 700;
-    color: #1a1a1a;
-    white-space: nowrap;
-  }
-
-  .outcome-null     { background: var(--res-null); }
-  .outcome-exclude  { background: var(--res-exclude); }
-  .outcome-classify { background: var(--res-classify); }
-  .outcome-enrich   { background: var(--res-enrich); }
-  .outcome-dedup    { background: var(--res-dedup); }
-
-  /* pending = the clause continues into the next row, so it is a marker
-     rather than a filled outcome. */
-  .outcome-pending {
-    background: none;
-    color: var(--res-pending);
-    font-weight: 400;
-  }
-
-  /* ── AND LABEL ───────────────────────────────────────── */
-  /* One label per group, not one per join: it names the group rather than
-     joining a pair. It sits directly above the enclosure — deliberately not
-     overlapping it, so the dashed edge stays unbroken beneath the label. */
-  .and-mark {
-    display: inline-block;
-    background: #f0ede6;
-    color: #1a1a1a;
-    font-family: 'Courier New', Courier, monospace;
-    font-size: 1.15rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    line-height: 1;
-    padding: 0.2rem 0.34rem 0.22rem;
-    margin: 0.42rem 0 0;
-  }
-
-  /* A clause label is a whole phrase rather than a two-character operator, so
-     it takes the statements' own text size instead of the `&&` display size. */
-  .clause-mark {
-    font-size: var(--operand-size);
-    letter-spacing: 0.04em;
-  }
-
-
-  /* ── COUNT BADGE ─────────────────────────────────────── */
-  .badge {
-    grid-area: badge;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    height: var(--band-h);
-    padding: 0 0.22rem;
-    background: #1a3060;
-    color: #5aa9e6;
-    font-family: 'Courier New', Courier, monospace;
-    font-size: max(9px, 0.72rem);
-    font-weight: 700;
-    white-space: nowrap;
-    visibility: hidden;
-  }
-  .badge.loaded { visibility: visible; }
-  .badge.zero   { color: #2a3a50; background: #111820; }
   /* ── LAST UPDATED ───────────────────────────────────── */
   .last-updated {
     position: absolute;
@@ -901,7 +524,7 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
 
   /* ── Massing prototype ── */
   /* White from the top of the page down to the explanation; title in black. */
-  /* The drawings panel runs up behind the title row; the title and the SQL button float
+  /* The drawings panel runs up behind the title row; the title and its buttons float
      over it with no background, so drawings scrolling up show through. Explicit rows, since
      two items now share the top of the grid. */
   .left-title { background: transparent; grid-row: 1; grid-column: 1; z-index: 3; pointer-events: none; }
@@ -933,23 +556,6 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
   }
   .left-panel { background: white; }
 
-  /* SQL logic diagram in light mode (it now sits on the white sheet): the dark-mode chips
-     are inverted (cream on dark becomes dark on cream); the colored swatches and
-     outcomes keep their colors. */
-  .left-panel .terminal,
-  .left-panel .operand,
-  .left-panel .and-mark { background: #1a1a1a; color: #f0ede6; }
-  .left-panel .op { background: #f0ede6; color: #1a1a1a; }
-  .left-panel .operand-drawer:hover { background: #333; }
-  .left-panel .cte-head { border-bottom-color: #d8d6cf; }
-  .left-panel .cte-head:hover { color: #3a5f88; border-bottom-color: #9aaabb; }
-  .left-panel .cte-note { color: #8a96a2; }
-  .left-panel .rule-grouped .cond::after { border-left-color: #1a1a1a; border-right-color: #1a1a1a; }
-  .left-panel .rule-grouped.group-first .cond::after { border-top-color: #1a1a1a; }
-  .left-panel .rule-grouped.group-last .cond::after { border-bottom-color: #1a1a1a; }
-  .left-panel .drawer { border-left-color: #d8d6cf; }
-  .left-panel .badge { background: #dbe8f6; color: #1d5a99; }
-  .left-panel .badge.zero { background: #f0f3f6; color: #9aaabb; }
 
   /* Click boxes: a faint outline on hover, a solid one when selected. */
   .drawing-box {
@@ -999,6 +605,16 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
   }
   .page-btn:hover { background: #5a7fa8; color: #f0ede6; }
   a.home-btn { display: inline-flex; align-items: center; text-decoration: none; }   /* the link back to the homepage, as a fourth button */
+  /* GitHub link: beneath Homepage, right edges in line. Plain text with an arrow, not a button,
+     because it leaves the site. Black, with a thick underline in this page's accent colour. */
+  .home-pair { position: relative; display: flex; }
+  .gh-link {
+    position: absolute; top: calc(100% + 0.45rem); right: 0; pointer-events: auto;
+    font-family: 'Inter', sans-serif; font-weight: 600; font-size: 1.0rem; white-space: nowrap;
+    color: #1a1a1a; text-decoration: underline; text-decoration-color: #C8372D;
+    text-decoration-thickness: 0.14em; text-underline-offset: 0.2em;
+  }
+  .gh-link:hover { color: #C8372D; }
   /* Back is always there; with nothing selected it is faint and does nothing. */
   /* On the white side the buttons flip: dark grey (as dark as the cream is light), light text. */
   .left-title .page-btn { background: #2b2a27; color: #f0ede6; border-color: #4a4944; }
@@ -1014,6 +630,20 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
     font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 1.15rem; line-height: 1.45;
   }
   .selection-note[hidden] { display: none; }
+  /* the question asked when City map is pressed with dates that have no map (askMapPeriod) */
+  .map-ask-dim { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.62); }
+  .map-ask { position: fixed; z-index: 61; left: 50%; top: 34%; transform: translateX(-50%); width: min(46rem, 90vw); box-sizing: border-box;
+             background: #1a1a1a; color: #f0ede6; border: 1px solid #f0ede6; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+  .map-ask p { margin: 0; padding: 1rem 1.2rem; font-size: 1.5rem; line-height: 1.4; }
+  .map-ask div { display: grid; grid-template-columns: 1fr 1fr 1fr; border-top: 1px solid #f0ede6; }
+  .map-ask span { padding: 0.8rem; text-align: center; cursor: pointer; font-weight: 500; font-size: 1.05rem; letter-spacing: 0.1em; text-transform: uppercase; }
+  .map-ask span + span { border-left: 1px solid #f0ede6; }
+  .map-ask span:hover { background: #3a3935; }
+  /* A caption of counts (dates, a neighborhood or a type chosen) takes no band of its own: it sits over
+     the bottom of the drawings, as the page title sits over their top. Clicks pass through it. The
+     drawings get that much room below the last row, so every one can be scrolled clear of the text. */
+  .selection-note.is-over { grid-row: 2; align-self: end; background: transparent; pointer-events: none; z-index: 4; }
+  .left-panel:has(.selection-note.is-over) .massing-grid { padding-bottom: 9rem; }
   .selection-title { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #111; }
   .selection-title .sel-crumbs { font-size: 1.75rem; font-weight: 500; margin-bottom: 0.5rem; }
   .selection-title .sel-crumbs .sep { font-weight: 300; margin: 0 0.6rem; }
@@ -1068,11 +698,10 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
   .n-row[data-hood]:hover, .t-row[data-bucket]:hover, .n-collapse-drawer span[data-hood]:hover { outline-color: #4a4a44; }
   .n-row.is-selected, .t-row.is-selected, .n-collapse-drawer span.is-selected { outline-color: #f0ede6; }
   /* The drawings' white runs edge to edge between the rules and the divider:
-     no panel padding while they show. The SQL view keeps its own padding. */
+     no panel padding while they show. */
   .pipeline-panel { padding: 0; position: relative; overflow: hidden; }
-  .pipeline-panel > .flow { padding: calc(var(--left-head-h, var(--header-rule-y)) + 0.8rem) 1.6rem 0.8rem; height: 100%; overflow-y: auto; }
   /* Header block on the right, in the page's new language: the CSV control is a page button
-     (same look and height as Back / Show SQL logic, top-aligned with the title row); the
+     (same look and height as Back / City map, top-aligned with the title row); the
      totals use the same grotesk, small uppercase labels over bold figures. */
   .totals-row { --title-h: calc(3.1rem * 1.2); align-items: flex-start; gap: 1.1rem; padding-right: 1.2rem; }
   .totals-row #permit-csv {
@@ -1138,8 +767,6 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
   /* Map mode: only neighborhoods with a cluster can be picked; the type rows and "past 7 days" don't apply */
   body.map-mode .t-row, body.map-mode #weekly-delta { opacity: 0.3; pointer-events: none; }
   body.map-mode .n-row.no-cluster, body.map-mode .n-collapse-drawer span.no-cluster { opacity: 0.45; }
-  /* SQL view: the right panel's filters don't apply (they would filter the hidden drawings) */
-  body.sql-mode .n-row, body.sql-mode .t-row, body.sql-mode #weekly-delta { opacity: 0.3; pointer-events: none; }
   /* a row that would leave no drawings with the current selection (e.g. a type the selected neighborhood has none of) */
   .is-empty { opacity: 0.3; pointer-events: none; }
   .page-btn:disabled { pointer-events: none; }
@@ -1165,7 +792,7 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
     .totals-row { flex-wrap: wrap; height: auto; row-gap: 0.6rem; column-gap: 1.6rem; padding: 1rem; }
     .totals-row .total-block { flex: 0 0 auto; }
     .totals-row { --title-h: 2.6rem; }   /* smaller figures so the two totals fit side by side */
-    /* The title at a size where its longest word ("Year-to-Date") fits the screen. */
+    /* The title at a size where its longest word ("Housing") fits the screen. */
     .left-title h1 { font-size: 2.2rem; }
   }
   /* ── PHONES, UPRIGHT: one screen, no page scroll ──────────────────
@@ -1274,13 +901,15 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
     <div class="left-panel">
 
       <div class="left-title">
-        <h1>Detroit Year-to-Date Unique New Units</h1>
+        <h1>Detroit Unique New Housing Units</h1>
         <div class="massing-bar">
           <div class="massing-btns">
-            <button id="sql-toggle" class="sql-toggle page-btn" aria-expanded="false">Show SQL logic</button>
             <button id="map-toggle" class="page-btn" aria-expanded="false">City map</button>
             <button class="massing-back page-btn" id="massing-back" disabled>Back</button>
-            <a class="page-btn home-btn" href="/">Homepage</a>
+            <span class="home-pair">
+              <a class="page-btn home-btn" href="/">Homepage</a>
+              <a class="gh-link" href="https://github.com/ro00archworkall/portfolio/tree/main/data_processing/permits" target="_blank" rel="noopener">GitHub ↗</a>
+            </span>
             <div class="massing-legend" id="massing-legend">
               <span><i style="--roof:#7D7AB9;--wall:#6461AB"></i>New construction</span>
               <span><i style="--roof:#EDC15A;--wall:#E0A526"></i>Renovation</span>
@@ -1292,7 +921,7 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
 
       <div class="pipeline-panel">
         <div class="massing-grid" id="massing-grid">
-          <p class="massing-empty" id="massing-empty" hidden>No drawings match both selections. Click a selected row again to clear it.</p>
+          <p class="massing-empty" id="massing-empty" hidden>No drawings match these selections.</p>
           {drawings.map((d) => (
             <button class="drawing-box" data-parcel={d.parcel} data-units={d.units}
                     data-neighborhood={d.neighborhood} data-buckets={d.buckets.join(',')}
@@ -1308,47 +937,7 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
           ))}
         </div>
         <!-- the city map, embedded from public/projects/permits/citymap/ -->
-        <iframe id="city-map" class="city-map sql-hidden" aria-label="City map" data-src="/projects/permits/citymap/map_clusters.html"></iframe>
-        <div class="flow sql-hidden" id="sql-flow" style={flowVars}>
-
-          <div class="terminal">{PIPELINE_ENTRY}</div>
-
-          {PIPELINE.map((section) => (
-            <section class="cte">
-              <button class="cte-head" data-section={section.id} aria-expanded="true">
-                <span class="cte-caret">▾</span>
-                <span class="cte-name">{section.cte}</span>
-                {section.note && <span class="cte-note">{section.note}</span>}
-              </button>
-
-              <div class="cte-body" id={section.id}>
-                {section.nodes.map((node) => (
-                  node.kind === 'and'
-                    ? <>
-                        <div class="and-mark">&&</div>
-                        {node.rules.map((rule, index) => (
-                          <PipelineRule
-                            rule={rule}
-                            grouped
-                            groupFirst={index === 0}
-                            groupLast={index === node.rules.length - 1}
-                          />
-                        ))}
-                      </>
-                    : node.clause
-                      ? <>
-                          <div class="and-mark clause-mark">{node.clause.label} {node.clause.value}</div>
-                          <PipelineRule rule={node} grouped groupFirst groupLast />
-                        </>
-                      : <PipelineRule rule={node} />
-                ))}
-              </div>
-            </section>
-          ))}
-
-          <div class="terminal">{PIPELINE_EXIT}</div>
-
-        </div>
+        <iframe id="city-map" class="city-map sql-hidden" aria-label="City map" ></iframe>
       </div>
 
       <div class="selection-note" id="selection-note" hidden>
@@ -1386,7 +975,7 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
       <div class="totals-row">
         <button id="permit-csv" class="page-btn">CSV ↓</button>
         <div class="total-block">
-          <div class="total-label">permitted<br>units<br>ytd</div>
+          <div class="total-label">permitted<br>units<br><button id="date-ctl" class="date-ctl">&nbsp;</button></div>
           <div id="total-units">—</div>
         </div>
         <div class="total-block">
@@ -1465,67 +1054,89 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
       const BAR_MAX = 50;
       const UNITS_PER_STAR = 5;
 
-      // ── Load counts ────────────────────────────────────
-      fetch('/projects/permits/permits_counts.csv')
-        .then(r => r.text())
-        .then(text => {
-          const rows = parseCSV(text);
-          const counts = {};
-          rows.forEach(r => counts[r.gate] = parseInt(r.count) || 0);
-
-          document.getElementById('total-units').textContent =
-            (counts['passed_units_total'] || 0).toLocaleString();
-
-          document.querySelectorAll('[data-gate]').forEach(el => {
-            const val = counts[el.dataset.gate] ?? null;
-            if (val !== null) {
-              el.textContent = val.toLocaleString();
-              el.classList.add('loaded');
-              if (val === 0) el.classList.add('zero');
-            }
-          });
-        })
-        .catch(e => console.error('counts:', e));
+      // ── Dates ──────────────────────────────────────────
+      // A range of dates is { name, from, to, label, crumb }. from and to are year-month-day text,
+      // which sorts in date order, so a permit is in the range when from <= IssuedDate <= to.
+      // label is what the control beside the total reads; crumb is what the drawings' caption reads.
+      const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const TODAY = isoDay(new Date());
+      let FIRST_DAY = `${TODAY.slice(0, 4)}-01-01`;   // 1 January of the data's first year; set from the file once it loads
+      const daysBack = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
+      const OPENING = '12m';   // the period the page opens on, and the one Back and Clear return to
+      function namedRange(name) {
+        const year = TODAY.slice(0, 4);
+        if (/^\d{4}$/.test(name)) return { name, from: `${name}-01-01`, to: `${name}-12-31`, label: name, crumb: name };   // one finished year
+        const lastYear = () => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); d.setDate(d.getDate() + 1); return isoDay(d); };
+        const r = {
+          'ytd': { from: `${year}-01-01`, label: `${year} to date`, crumb: `${year} to date` },
+          '7d':  { from: daysBack(6),     label: 'past 7 days',     crumb: 'Past 7 days' },
+          '30d': { from: daysBack(29),    label: 'past 30 days',    crumb: 'Past 30 days' },
+          '12m': { from: lastYear(),      label: 'past 12 months',  crumb: 'Past 12 months' },
+          'all': { from: FIRST_DAY,       label: `all since ${FIRST_DAY.slice(0, 4)}`, crumb: `All since ${FIRST_DAY.slice(0, 4)}` },
+        }[name];
+        return { name, to: TODAY, ...r, from: r.from < FIRST_DAY ? FIRST_DAY : r.from };
+      }
+      // years: every finished year the file holds, oldest first. Each gets a cell in the date window.
+      const finishedYears = () => { const out = []; for (let y = +FIRST_DAY.slice(0, 4); y < +TODAY.slice(0, 4); y++) out.push(String(y)); return out; };
+      window.permitDates = { today: TODAY, first: FIRST_DAY, opening: OPENING, named: namedRange, years: finishedYears, range: namedRange(OPENING) };
 
       // ── Load passed permits ────────────────────────────
       fetch('/projects/permits/permits_passed.csv')
         .then(r => r.text())
         .then(text => {
-          const rows = parseCSV(text);
-
-          // ── Weekly delta
-          const now = new Date();
-          const weekAgo = new Date(now - 7 * 24 * 60 * 60 * 1000);
-          let weeklyUnits = 0;
-          const recent = {};   // parcel -> { type bucket: units } issued in the window
-          rows.forEach(r => {
-            const d = new Date(r.IssuedDate);
-            if (d >= weekAgo) {
-              const u = parseInt(r.Units) || 0, b = getTypeBucket(r.Units, r.New_use);
-              weeklyUnits += u;
-              recent[r.ParcelID] = recent[r.ParcelID] || {};
-              recent[r.ParcelID][b] = (recent[r.ParcelID][b] || 0) + u;
-            }
-          });
-          window.recentPermits = recent;   // read by the drawings filter below
-          window.permitRows = rows;        // a clicked drawing's permit table reads these
+          const all = parseCSV(text);
+          window.permitRows = all;                // a clicked drawing's permit table reads these
+          FIRST_DAY = all.reduce((min, r) => (r.IssuedDate < min ? r.IssuedDate : min), TODAY).slice(0, 4) + '-01-01';
+          window.permitDates.first = FIRST_DAY;
+          window.permitDates.range = namedRange(OPENING);   // again, now that the first day is known
           window.getTypeBucket = getTypeBucket;   // the caption counts permits by type
+          const unitsOf = (rows) => rows.reduce((n, r) => n + (parseInt(r.Units) || 0), 0);
+          const between = (range) => all.filter((r) => r.IssuedDate >= range.from && r.IssuedDate <= range.to);
+
+          // ── Past 7 days: a fixed figure, whatever dates are in force
+          const weeklyUnits = unitsOf(between(namedRange('7d')));
           const deltaEl = document.getElementById('weekly-delta');
           deltaEl.textContent = `+${weeklyUnits.toLocaleString()}`;
           deltaEl.className = 'weekly-delta ' + (weeklyUnits > 0 ? 'positive' : 'zero');
 
-          // ── Neighborhood chart
-          const byN = {};
-          rows.forEach(r => {
-            const n = r.neighborhood && r.neighborhood.trim() ? r.neighborhood.trim() : 'Unknown';
-            byN[n] = (byN[n] || 0) + (parseInt(r.Units) || 0);
+          // ── Everything that depends on the dates in force. Runs on load and on every change of dates.
+          const renderRange = () => {
+          const range = window.permitDates.range;
+          const rows = between(range);
+          document.getElementById('total-units').textContent = unitsOf(rows).toLocaleString();
+          document.getElementById('date-ctl').textContent = range.label + ' \u25BE';
+
+          // each drawing's units inside the dates, by type. A drawing with no permit in the dates is left out.
+          const perDrawing = {};
+          document.querySelectorAll('.drawing-box').forEach((box) => {
+            const addresses = JSON.parse(box.dataset.addresses || '[]');
+            rows.forEach((r) => {
+              if (r.ParcelID !== box.dataset.parcel && !addresses.includes(r.Ad)) return;
+              const per = perDrawing[box.dataset.parcel] = perDrawing[box.dataset.parcel] || {};
+              const b = getTypeBucket(r.Units, r.New_use);
+              per[b] = (per[b] || 0) + (parseInt(r.Units) || 0);
+            });
           });
+          window.rangeUnits = perDrawing;   // read by the drawings filter below
+          window.rangeRows = rows;
 
-          const sorted = Object.entries(byN)
+          // ── Neighborhood chart
+          // Every neighborhood keeps its row and its place (ordered by its units over all dates), whatever
+          // dates are in force. Its figure and bar are for the dates in force; a row with nothing in them
+          // reads 0 and is dimmed (by markEmpty, second script), as an empty choice is anywhere on the page.
+          const hoodOf = (r) => (r.neighborhood && r.neighborhood.trim() ? r.neighborhood.trim() : 'Unknown');
+          const byAll = {}, byN = {};
+          all.forEach((r) => { byAll[hoodOf(r)] = (byAll[hoodOf(r)] || 0) + (parseInt(r.Units) || 0); });
+          rows.forEach((r) => { byN[hoodOf(r)] = (byN[hoodOf(r)] || 0) + (parseInt(r.Units) || 0); });
+
+          const sorted = Object.entries(byAll)
             .filter(([, u]) => u > 0)
-            .sort((a, b) => b[1] - a[1]);
+            .sort((a, b) => b[1] - a[1])
+            .map(([name]) => [name, byN[name] || 0]);
 
-          const max = sorted[0]?.[1] || 1;
+          const max = Math.max(1, ...sorted.map(([, u]) => u));
+          const hoodChart = document.getElementById('neighborhood-chart');
+          const keepScroll = hoodChart.scrollTop;   // redrawing must not jump the list back to its top
 
           // split into >1 unit and exactly 1 unit
           // prototype: every neighborhood gets its own row (no "1 unit each" drawer); scroll for more
@@ -1533,7 +1144,7 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
           const single = [];
 
         let nHTML = multi.map(([name, units]) => {
-        const filled = Math.max(1, Math.round((units / max) * BAR_MAX));
+        const filled = units ? Math.max(1, Math.round((units / max) * BAR_MAX)) : 0;
         const empty = BAR_MAX - filled;
         const display = name.length > 29 ? name.slice(0, 28) + '…' : name;
         return `<div class="n-row" data-hood="${name.replace(/"/g, '&quot;')}">
@@ -1561,8 +1172,8 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
         </div>`;
         }
 
-          document.getElementById('neighborhood-chart').innerHTML =
-            `<div class="chart-rows">${nHTML}</div>` + drawerHTML;
+          hoodChart.innerHTML = `<div class="chart-rows">${nHTML}</div>` + drawerHTML;
+          hoodChart.scrollTop = keepScroll;
 
           // wire collapse trigger
           const trigger = document.querySelector('.n-collapse-trigger');
@@ -1597,7 +1208,10 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
             <span class="t-count">${units}</span>
         </div>`;
         }).join('') + `</div>`;
-          window.markEmpty?.();   // the rows exist and the week's permits are known: grey out the empty choices
+          document.dispatchEvent(new CustomEvent('permit-range'));   // the drawings follow (second script)
+          };
+          window.setPermitRange = (range) => { window.permitDates.range = range; renderRange(); };
+          renderRange();
         })
         .catch(e => {
           document.getElementById('neighborhood-chart').textContent = 'error loading data';
@@ -1678,34 +1292,6 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
         });
       })();
 
-      // ── Pipeline interaction ───────────────────────────
-      // Two independent toggles: a CTE section collapses its whole body, and
-      // an operand with a value list opens its drawer. Both are driven off
-      // aria-expanded so the button state and the styling stay in sync.
-      document.addEventListener('DOMContentLoaded', () => {
-
-        // CTE section collapse
-        document.querySelectorAll('.cte-head').forEach(head => {
-          head.addEventListener('click', () => {
-            const body = document.getElementById(head.dataset.section);
-            if (!body) return;
-            const open = head.getAttribute('aria-expanded') === 'true';
-            head.setAttribute('aria-expanded', String(!open));
-            body.hidden = open;
-          });
-        });
-
-        // Value-list drawers
-        document.querySelectorAll('.operand-drawer').forEach(trigger => {
-          trigger.addEventListener('click', () => {
-            const drawer = document.getElementById(trigger.dataset.drawer);
-            if (!drawer) return;
-            const open = drawer.classList.toggle('open');
-            trigger.setAttribute('aria-expanded', String(open));
-          });
-        });
-      });
-
     </script>
 
     <div class="last-updated">Last updated: {lastUpdated}</div>
@@ -1738,8 +1324,11 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
     // the selected one again clears it. Both filters combine. A drawing click only marks it
     // selected for now (the zoomed detail view comes next).
     // parcel = a clicked drawing: shows only that drawing (it overrides the other two)
-    // week = only drawings with a permit issued in the past 7 days (the "+N" figure)
-    const filters = { hood: null, bucket: null, parcel: null, week: false };
+    // range = dates other than the ones the page opens on (year to date) are in force
+    const filters = { hood: null, bucket: null, parcel: null, range: false };
+    // a drawing's units inside the dates in force, by type ({} when it has no permit in them)
+    const unitsIn = (box) => (window.rangeUnits ? window.rangeUnits[box.dataset.parcel] : JSON.parse(box.dataset.bucketUnits || '{}'));
+    const sumOf = (o) => Object.values(o || {}).reduce((a, v) => a + v, 0);
     // Back goes up one level: a clicked drawing closes first, then the filters come off one at a time,
     // newest first. `order` is the filters in the order they were picked (also the caption's order).
     const order = [];
@@ -1756,23 +1345,24 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
         const left = [...document.querySelectorAll('.drawing-box')].filter((box) =>
           (!filters.hood || box.dataset.neighborhood === filters.hood) &&
           (!filters.bucket || (box.dataset.buckets || '').split(',').includes(filters.bucket)) &&
-          (!filters.week || !!(window.recentPermits || {})[box.dataset.parcel]));
+          !!unitsIn(box));
         return left.length === 1 ? left[0].dataset.parcel : null;   // only a lone drawing looks the same at two levels
       };
       const before = showing();
       do {
         if (filters.parcel) filters.parcel = null;
-        else if (order.length) setFilter(order.at(-1), order.at(-1) === 'week' ? false : null);
+        else if (order.at(-1) === 'range') window.setPermitRange(window.permitDates.named(window.permitDates.opening));   // its listener drops the level
+        else if (order.length) setFilter(order.at(-1), null);
         else break;
       } while (before && showing() === before);
     }
-    function clearFilters() { filters.parcel = null; ['hood', 'bucket', 'week'].forEach((k) => setFilter(k, k === 'week' ? false : null)); }
+    function clearFilters() { filters.parcel = null; ['hood', 'bucket'].forEach((k) => setFilter(k, null)); }
     function applyFilters() {
       document.querySelectorAll('.drawing-box').forEach((box) => {
         const okHood = !filters.hood || box.dataset.neighborhood === filters.hood;
         const okBucket = !filters.bucket || (box.dataset.buckets || '').split(',').includes(filters.bucket);
-        const okWeek = !filters.week || !!(window.recentPermits || {})[box.dataset.parcel];
-        const show = filters.parcel ? box.dataset.parcel === filters.parcel : okHood && okBucket && okWeek;
+        const okDates = !!unitsIn(box);
+        const show = filters.parcel ? box.dataset.parcel === filters.parcel : okHood && okBucket && okDates;
         box.classList.toggle('is-hidden', !show);
         box.classList.toggle('is-selected', box.dataset.parcel === filters.parcel);
       });
@@ -1780,19 +1370,16 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
         document.querySelectorAll('.drawing-box:not(.is-hidden)').length > 0;
       // filler text under the drawings while a filter is on; drawings centered
       const grid = document.getElementById('massing-grid');
-      const on = !!(filters.hood || filters.bucket || filters.parcel || filters.week);
+      const on = !!(filters.hood || filters.bucket || filters.parcel || filters.range);
       grid.classList.toggle('is-filtered', on);
       const shown = [...document.querySelectorAll('.drawing-box:not(.is-hidden)')];
       grid.classList.toggle('is-single', on && shown.length === 1);
       // units of the matching permits only: with a type filter, just that type's units
-      // with the week filter, only that week's permits count
-      const units = shown.reduce((n, b) => {
-        const per = filters.week ? (window.recentPermits || {})[b.dataset.parcel] || {}
-                                 : JSON.parse(b.dataset.bucketUnits || '{}');
-        return n + (filters.bucket ? per[filters.bucket] || 0
-                  : filters.week ? Object.values(per).reduce((a, v) => a + v, 0) : +b.dataset.units || 0);
-      }, 0);
-      document.getElementById('selection-note').hidden = !on;
+      // only permits inside the dates in force count
+      const units = shown.reduce((n, b) => n + (filters.bucket ? (unitsIn(b) || {})[filters.bucket] || 0 : sumOf(unitsIn(b))), 0);
+      // On the city map the caption always shows, so the map says which period it is drawn for.
+      const inMap = document.body.classList.contains('map-mode');
+      document.getElementById('selection-note').hidden = !(on || inMap);
       // one item per line: the selection(s), then the counts
       // one item per line: a clicked drawing shows its own caption lines; a filter shows the
       // selection(s), then the counts
@@ -1801,22 +1388,22 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
       // a filter that leaves a single drawing behaves like clicking that drawing
       const picked = (filters.parcel || shown.length === 1) && shown[0];
       document.getElementById('selection-title').hidden = !!picked;
+      document.getElementById('selection-note').classList.toggle('is-over', !picked);   // counts sit over the drawings; a drawing's table keeps its own band
       // the page-wide description shows only when nothing is selected
-      document.querySelector('.left-explanation')?.classList.toggle('is-hidden', on);
+      document.querySelector('.left-explanation')?.classList.toggle('is-hidden', on || inMap);
       document.getElementById('massing-back').disabled = !on;
       showDetail(picked);
       // the neighborhood's name in the caption red; no filler text under a neighborhood
       const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
       // Caption in the city map's style: Detroit >> the selections (last one red), then units / permits counted
       // from the permit CSV, the same numbers as the right panel.
-      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-      const match = (window.permitRows || []).filter((r) =>
+      const match = (window.rangeRows || []).filter((r) =>
         (!filters.hood || (r.neighborhood || '').trim() === filters.hood) &&
-        (!filters.bucket || window.getTypeBucket?.(r.Units, r.New_use) === filters.bucket) &&
-        (!filters.week || new Date(r.IssuedDate) >= weekAgo));
+        (!filters.bucket || window.getTypeBucket?.(r.Units, r.New_use) === filters.bucket));
       const csvUnits = match.reduce((n, r) => n + (parseInt(r.Units) || 0), 0);
-      const label = { hood: filters.hood, bucket: filters.bucket, week: 'Past 7 days' };
-      const steps = ['Detroit', ...order.map((k) => label[k])].map(esc);   // in the order picked, so Back drops the last one
+      const label = { hood: filters.hood, bucket: filters.bucket, range: window.permitDates?.range.crumb };
+      const levels = inMap && !order.includes('range') ? [...order, 'range'] : order;   // on the map, the period is always named
+      const steps = ['Detroit', ...levels.map((k) => label[k])].map(esc);   // in the order picked, so Back drops the last one
       document.getElementById('selection-title').innerHTML = picked ? '' :
         `<div class="sel-crumbs">${steps.slice(0, -1).join('<span class="sep">&gt;&gt;</span>')}` +
         `<span class="sep">&gt;&gt;</span><span class="here">${steps.at(-1)}</span></div>` +
@@ -1861,7 +1448,7 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
       const grid = document.getElementById('massing-grid');
       const shown = [...document.querySelectorAll('.drawing-box:not(.is-hidden)')];
       let s = 0.75;
-      if ((filters.hood || filters.bucket || filters.parcel || filters.week) && shown.length) {
+      if ((filters.hood || filters.bucket || filters.parcel || filters.range) && shown.length) {
         const W = grid.clientWidth - 24, H = grid.clientHeight - 24;
         let area = 0, widest = 0;
         for (const b of shown) {
@@ -1888,54 +1475,41 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
         el.classList.toggle('is-selected', el.dataset.hood === filters.hood && !el.classList.contains('drawing-box')));
       document.querySelectorAll('[data-bucket]').forEach((el) =>
         el.classList.toggle('is-selected', el.dataset.bucket === filters.bucket));
-      document.getElementById('weekly-delta').classList.toggle('is-selected', filters.week);
+      document.getElementById('weekly-delta').classList.toggle('is-selected', window.permitDates?.range.name === '7d');
       window.markEmpty?.();
     }
     // Grey out every right-panel choice that would filter down to 0 units: the selection with that one choice
     // added must still count units (counted as the drawings' caption counts them). A selected row stays
     // clickable, so it can always be cleared.
     window.markEmpty = function markEmpty() {
-      const recent = window.recentPermits || {};
-      const boxes = [...document.querySelectorAll('.drawing-box')].map((b) => ({
-        hood: b.dataset.neighborhood, units: +b.dataset.units || 0,
-        perType: JSON.parse(b.dataset.bucketUnits || '{}'), perTypeWeek: recent[b.dataset.parcel] || {} }));
-      const sum = (o) => Object.values(o).reduce((a, v) => a + v, 0);
-      const any = (f) => boxes.some((b) => {
-        if (f.hood && b.hood !== f.hood) return false;
-        const per = f.week ? b.perTypeWeek : b.perType;
-        return (f.bucket ? per[f.bucket] || 0 : f.week ? sum(per) : b.units) > 0;
-      });
+      const boxes = [...document.querySelectorAll('.drawing-box')].map((b) => ({ hood: b.dataset.neighborhood, per: unitsIn(b) || {} }));
+      const any = (f) => boxes.some((b) => (!f.hood || b.hood === f.hood) && (f.bucket ? b.per[f.bucket] || 0 : sumOf(b.per)) > 0);
       document.querySelectorAll('[data-hood]:not(.drawing-box)').forEach((el) =>
         el.classList.toggle('is-empty', el.dataset.hood !== filters.hood && !any({ ...filters, hood: el.dataset.hood })));
       document.querySelectorAll('[data-bucket]').forEach((el) =>
         el.classList.toggle('is-empty', el.dataset.bucket !== filters.bucket && !any({ ...filters, bucket: el.dataset.bucket })));
-      document.getElementById('weekly-delta').classList.toggle('is-empty', !filters.week && !any({ ...filters, week: true }));
     }
-    if (window.recentPermits) window.markEmpty();   // the data loaded first: grey out now (else its loader calls this)
+    // The dates changed (first script): they count as a level only when they are not the ones the page
+    // opens on, so Back returns to those. The charts were just redrawn, so the drawings follow.
+    document.addEventListener('permit-range', () => {
+      filters.parcel = null;
+      setFilter('range', window.permitDates.range.name !== window.permitDates.opening);
+      applyFilters();
+    });
+    if (window.rangeUnits) applyFilters();   // the data loaded before this script ran
     document.addEventListener('click', (e) => {
       const hood = e.target.closest('[data-hood]');
       const bucket = e.target.closest('[data-bucket]');
       const box = e.target.closest('.drawing-box');
       if (hood) { filters.parcel = null; setFilter('hood', filters.hood === hood.dataset.hood ? null : hood.dataset.hood); applyFilters(); }
       else if (bucket) { filters.parcel = null; setFilter('bucket', filters.bucket === bucket.dataset.bucket ? null : bucket.dataset.bucket); applyFilters(); }
-      else if (e.target.closest('#weekly-delta')) { filters.parcel = null; setFilter('week', !filters.week); applyFilters(); }
+      else if (e.target.closest('#weekly-delta')) window.setPermitRange(window.permitDates.named(window.permitDates.range.name === '7d' ? window.permitDates.opening : '7d'));   // the figure is also a shortcut to its own dates
       else if (e.target.closest('#massing-back')) { goUp(); applyFilters(); }
       else if (box) { filters.parcel = filters.parcel === box.dataset.parcel ? null : box.dataset.parcel; applyFilters(); }
     });
 
-    // Swap between the drawings and the SQL logic diagram.
-    const toggle = document.getElementById('sql-toggle');
-    // fix its width to the wider of its two labels, so the label swap doesn't resize it
-    // (measured once the web font has loaded, so the width fits the real letters)
-    document.fonts.ready.then(() => {
-      if (!toggle) return;
-      const label = toggle.textContent;
-      const w = (text) => { toggle.textContent = text; return toggle.offsetWidth; };
-      toggle.style.width = Math.max(w('Show drawings'), w('Show SQL logic')) + 'px';
-      toggle.textContent = label;
-    });
-    // PROTOTYPE: three views on one stage. Drawings (default), SQL logic, City map; each button
-    // shows its view, and pressing it again returns to the drawings.
+    // Two views on one stage: the drawings (default) and the city map. The City map button
+    // shows the map, and pressing it again returns to the drawings.
     const mapToggle = document.getElementById('map-toggle');
     const setMap = (on) => {
       mapToggle.setAttribute('aria-expanded', String(on));
@@ -1944,13 +1518,46 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
       frame.classList.toggle('sql-hidden', !on);
       // Load the map the first time it is shown, not in the background: Safari lays a hidden frame out at a
       // guessed size and keeps it, so the map came out narrower than the panel until the window was resized.
-      if (on && !frame.getAttribute('src')) {
-        frame.setAttribute('src', frame.dataset.src);
-        const tell = () => frame.contentWindow.postMessage({ headH: document.querySelector('.left-title').offsetHeight }, '*');
-        frame.addEventListener('load', tell);
-        new ResizeObserver(tell).observe(document.querySelector('.left-title'));
+      // There is one map per period in MAP_OF; changing between those periods loads the other map.
+      const src = MAP_OF[window.permitDates.range.name];
+      if (on && src && frame.getAttribute('src') !== src) {
+        if (!frame.getAttribute('src')) {
+          const tell = () => frame.contentWindow?.postMessage({ headH: document.querySelector('.left-title').offsetHeight }, '*');
+          frame.addEventListener('load', tell);
+          new ResizeObserver(tell).observe(document.querySelector('.left-title'));
+        }
+        mapCanGoBack = false;
+        frame.setAttribute('src', src);
       }
     };
+    // The city map and its clusters are drawn by the site's build, once for each of these periods
+    // (data_processing/permits/citymap/build.sh). For any other dates there is no map to show.
+    const MAP_OF = { 'ytd': '/projects/permits/citymap/ytd/map_clusters.html', '12m': '/projects/permits/citymap/12m/map_clusters.html' };
+    // City map pressed while other dates are in force: say so, and offer the two periods. Choosing one
+    // changes the dates and opens the map; Back leaves everything as it was.
+    function askMapPeriod() {
+      const dim = document.createElement('div'), box = document.createElement('div');
+      dim.className = 'map-ask-dim'; box.className = 'map-ask';
+      box.innerHTML = '<p>The city map is drawn for two periods. Choose one to open the map; the date selection will change to it.</p>' +
+        '<div><span data-period="ytd">Year to date</span><span data-period="12m">Past 12 months</span><span>Back</span></div>';
+      const shut = () => { dim.remove(); box.remove(); document.removeEventListener('keydown', onKey); };
+      const onKey = (e) => { if (e.key === 'Escape') shut(); };
+      dim.addEventListener('click', shut);
+      document.addEventListener('keydown', onKey);
+      box.addEventListener('click', (e) => {
+        const cell = e.target.closest('span');
+        if (!cell) return;
+        shut();
+        if (cell.dataset.period) { window.setPermitRange(window.permitDates.named(cell.dataset.period)); mapToggle.click(); }
+      });
+      document.body.append(dim, box);
+    }
+    // The dates changed while the map is showing: load that period's map, or return to the drawings if it has none.
+    document.addEventListener('permit-range', () => {
+      if (!mapOn()) return;
+      if (MAP_OF[window.permitDates.range.name]) { setMap(true); window.updateSwitches(); }
+      else mapToggle.click();
+    });
     const pageBack = document.getElementById('massing-back');
     let mapCanGoBack = false, clusterHoods = new Set();
     let cameFromMap = false;   // drawings opened by picking a neighborhood in map mode: Back returns to the map
@@ -1963,9 +1570,8 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
     };
     // No switching views while something is selected: a neighborhood (or any filter) on the drawings, a cluster on the map.
     window.updateSwitches = () => {
-      const locked = mapOn() ? mapCanGoBack : !!(filters.hood || filters.bucket || filters.week || filters.parcel);
+      const locked = mapOn() ? mapCanGoBack : !!(filters.hood || filters.bucket || filters.parcel);   // dates do not lock it: see askMapPeriod
       mapToggle.disabled = locked;
-      toggle.disabled = locked;
       if (mapOn()) pageBack.disabled = !mapCanGoBack;
     };
     window.addEventListener('message', (e) => {
@@ -2005,23 +1611,14 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
     }, true);
     mapToggle?.addEventListener('click', () => {
       const on = mapToggle.getAttribute('aria-expanded') !== 'true';
-      if (on && toggle.getAttribute('aria-expanded') === 'true') toggle.click();   // leave the SQL view first
+      if (on && !MAP_OF[window.permitDates.range.name]) { askMapPeriod(); return; }
       setMap(on);
       markRows();
-      if (!on) applyFilters();   // back on the drawings: Back, caption and switches follow the drawings again
+      applyFilters();   // the caption follows the view; back on the drawings, Back and the switches follow the drawings again
       window.updateSwitches();
       document.getElementById('massing-grid')?.classList.toggle('sql-hidden', on);
     });
-    toggle?.addEventListener('click', () => {
-      if (mapToggle.getAttribute('aria-expanded') === 'true') setMap(false);
-      const showSql = toggle.getAttribute('aria-expanded') !== 'true';
-      toggle.setAttribute('aria-expanded', String(showSql));
-      toggle.textContent = showSql ? 'Show drawings' : 'Show SQL logic';
-      document.body.classList.toggle('sql-mode', showSql);
-      document.getElementById('sql-flow')?.classList.toggle('sql-hidden', !showSql);
-      document.getElementById('massing-grid')?.classList.toggle('sql-hidden', showSql);
-      document.getElementById('massing-legend')?.classList.toggle('sql-hidden', showSql);
-    });
   </script>
+  <PermitDateWindow />
   </body>
 </html>

@@ -11,7 +11,7 @@ https://davidrsite.vercel.app
 **Detroit permit tracker.**
 [Page][1], [code][8]
 
-This project performs an hourly scrape of the Detroit Open Data Portal to filter building permit data to unique new housing units permitted year-to-date. This is performed by a SQL query assisted by python, before it is passed to a C++ visualization suite that represents all permits as isometric drawings through a consistent set of rules depending on the amount of data available for a given permit.
+This project performs an hourly scrape of the Detroit Open Data Portal to filter building permit data to unique new housing units, which the page shows for a given range of dates. This is performed by a SQL query assisted by python, before it is passed to a C++ visualization suite that represents all permits as isometric drawings through a consistent set of rules depending on the amount of data available for a given permit.
 
 **Commuter rail model.**
 [Page][2], [code][9]

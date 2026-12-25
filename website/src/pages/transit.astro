@@ -73,8 +73,11 @@
     }
     /* Homepage button: the same look as the home page lightbox's "Exit" (cream, raised edge,
        uppercase Inter), in this page's blue. Sits in the top right corner, over the map. */
-        .home-btn {
+    .home-pair {
       position: absolute; top: 22px; right: 24px; z-index: 30;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 7px;
+    }
+    .home-btn {
       background: #f0ede6; color: #5a7fa8;
       padding: 7px 16px;
       font-family: 'Inter', sans-serif; font-weight: 500; font-size: 0.95rem;
@@ -83,6 +86,14 @@
       transition: background 0.2s ease, color 0.2s ease;
     }
     .home-btn:hover { background: #5a7fa8; color: #f0ede6; }
+    /* GitHub link: beneath Homepage, right edges in line. Plain text with an arrow, not a button,
+       because it leaves the site. Black, with a thick underline in this page's accent colour. */
+    .gh-link {
+      font-family: 'Inter', sans-serif; font-weight: 600; font-size: 0.95rem; white-space: nowrap;
+      color: #1a1a1a; text-decoration: underline; text-decoration-color: #5a7fa8;
+      text-decoration-thickness: 0.14em; text-underline-offset: 0.2em;
+    }
+    .gh-link:hover { color: #5a7fa8; }
 
     /* ── Controls row ──────────────────────────────────────────────────── */
     #ctrl-row    { display: flex; gap: 0; align-items: stretch; flex-wrap: wrap; width: 100%; }
@@ -419,7 +430,10 @@
   <!-- ── Right map ──────────────────────────────────────────────────── -->
   <div id="map-container">
     <!-- the way back to the homepage: top right corner of the window, as on the other pages -->
-    <a class="home-btn" href="/">Homepage</a>
+    <div class="home-pair">
+      <a class="home-btn" href="/">Homepage</a>
+      <a class="gh-link" href="https://github.com/ro00archworkall/portfolio/tree/main/data_processing/transit" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
   </div>
 
 </div>

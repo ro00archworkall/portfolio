@@ -1,0 +1,301 @@
+---
+// The date window of the permits page.
+//
+// It opens from the label beside the total ("2026 to date"), sits exactly on the right
+// panel, and dims the rest of the page while it is open. It has two steps, never shown
+// together:
+//   step 1  one row of cells: the ready-made periods, one cell per finished year, and "Choose dates"
+//   step 2  a band of months (or days) with a bar of units above each; clicks select
+//
+// On the first visit of a browser session the window opens by itself, with a message beside it and a
+// red arrow from the message into the window (showEntry).
+//
+// It does not filter anything itself. It reads window.permitDates and window.permitRows,
+// which the page sets, and hands the chosen range to window.setPermitRange(range).
+---
+
+<style is:global>
+  /* the label beside the total is the control */
+  .date-ctl {
+    all: unset; cursor: pointer; white-space: nowrap;
+    text-decoration: underline; text-decoration-color: #5a7fa8;
+    text-decoration-thickness: 0.16em; text-underline-offset: 0.22em;
+  }
+  .date-ctl:hover { color: #5a7fa8; }
+  body.dates-open #permit-csv, body.dates-open .total-block:has(#weekly-delta) { opacity: 0.3; pointer-events: none; }
+
+  .dw-dim { position: fixed; z-index: 50; background: rgba(0, 0, 0, 0.62); }
+  .dw {
+    --line: #f0ede6;
+    position: fixed; z-index: 60; box-sizing: border-box; background: #1a1a1a; color: var(--line);
+    border: 1px solid var(--line); font-family: 'Courier New', Courier, monospace; font-size: 1.1rem;
+    user-select: none; -webkit-user-select: none;
+  }
+  .dw .lab { font: 500 0.92rem 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; }
+  .dw > div + div { border-top: 1px solid var(--line); }
+  .dw .on { background: var(--line); color: #1a1a1a; }
+  .dw [data-act] { cursor: pointer; }
+
+  /* step 1: one row of equal cells */
+  .dw-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .dw-row span { padding: 0.8rem 0.1rem; text-align: center; line-height: 1.25; }
+  .dw-row span + span { border-left: 1px solid var(--line); }
+  .dw-row span:not(.on):hover, .dw-foot span[data-act]:not(.on):hover, .dw-scale span:not(.on):hover { background: #3a3935; }
+
+  /* step 2, top band: the range in words, and the scale */
+  .dw-top { display: grid; grid-template-columns: 1fr auto; }
+  .dw-top .range { padding: 0.55rem 0.8rem; font-family: 'Courier New', Courier, monospace; font-size: 1.15rem;
+                   letter-spacing: 0.02em; text-transform: none; font-weight: 400; }
+  .dw-scale { display: grid; grid-template-columns: 1fr 1fr; border-left: 1px solid var(--line); }
+  .dw-scale span { padding: 0.55rem 0.9rem; }
+  .dw-scale span + span { border-left: 1px solid var(--line); }
+
+  /* step 2, the band: one column per month or day. A column is a bar over a cell, and a
+     selected column is highlighted over its whole height. */
+  .dw-band { position: relative; padding: 0 0.8rem; }
+  .dw-colrow { display: grid; margin: 0 2.3rem; height: 9.4rem; }
+  .dw-col { display: flex; flex-direction: column; box-sizing: border-box; cursor: pointer; }
+  .dw-col.brk { border-left: 3px solid var(--line); }
+  .dw-col .bar { flex: 1; display: flex; align-items: flex-end; justify-content: center; padding-top: 1rem; }
+  .dw-col .bar i { display: block; width: 58%; background: #e24b4a; }
+  .dw-col .cell { text-align: center; padding: 0.3rem 0; border: 1px solid var(--line); border-right: 0; box-sizing: border-box; }
+  .dw-col:last-child .cell { border-right: 1px solid var(--line); }
+  .dw-col.brk .cell { border-left: 0; }
+  .dw-col.sel { background: #3a3935; }
+  .dw-col.sel .cell { background: var(--line); color: #1a1a1a; }
+  .dw-col.part .cell { box-shadow: inset 0 -0.3rem 0 var(--line); }
+  .dw-col:not(.sel):hover .cell { background: #3a3935; }
+  .dw-groups { display: grid; margin: 0 2.3rem; padding: 0.35rem 0 0.75rem; }
+  .dw-groups span { padding-left: 0.3rem; white-space: nowrap; overflow: hidden; }
+  /* moving the band: a blue block at each end of the row of cells. Arrow only, never a word. */
+  .dw-move { position: absolute; width: 1.9rem; background: #5a7fa8; color: var(--line); display: flex;
+             align-items: center; justify-content: center; font-size: 1rem; }
+  .dw-move:hover { background: var(--line); color: #5a7fa8; }
+  .dw-move.l { left: 0.8rem; } .dw-move.r { right: 0.8rem; }
+
+  /* step 2, bottom band: the instruction, then words only */
+  .dw-foot { display: grid; grid-template-columns: 1fr 6.2rem 6.2rem 6.2rem; }
+  .dw-foot > span { padding: 0.65rem 0.8rem; }
+  .dw-foot > span + span { border-left: 1px solid var(--line); text-align: center; }
+
+  /* the message on entry: a box in the left half, and a red arrow from its right side into the window's left edge */
+  .de { position: fixed; z-index: 61; box-sizing: border-box; background: #1a1a1a; color: #f0ede6; border: 1px solid #f0ede6;
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+  .de p { margin: 0; padding: 1rem 1.2rem; font-size: 1.5rem; line-height: 1.4; }
+  .de span { display: block; padding: 0.8rem; text-align: center; cursor: pointer; border-top: 1px solid #f0ede6;
+             background: #f0ede6; color: #1a1a1a; font-weight: 500; font-size: 1.05rem; letter-spacing: 0.1em; text-transform: uppercase; }
+  .de-line { position: fixed; z-index: 61; background: #e24b4a; }
+  .de-head { position: fixed; z-index: 61; width: 0; height: 0; border-style: solid; border-color: transparent transparent transparent #e24b4a; }
+</style>
+
+<script is:inline>
+(() => {
+  const PERIODS = [['ytd', 'Year<br>to date'], ['7d', 'Past<br>7 days'], ['30d', 'Past<br>30 days'],
+                   ['12m', 'Past<br>12 months'], ['all', 'All<br>since ']];   // the first year of data is added when drawn
+  const VIEW = { months: 12, days: 14 };   // how many cells the band shows (days are not to the months' scale: two weeks, at a readable size)
+  const STEP = { months: 1, days: 7 };     // how far one press of an arrow moves it
+  const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const two = (n) => String(n).padStart(2, '0');
+
+  let win = null, dimLeft = null, dimBelow = null;
+  let step = 1;            // 1 = the ready-made periods, 2 = choosing dates
+  let scale = 'months';    // what one cell stands for in step 2
+  let sel = null;          // the selection in step 2: { from, to } as year-month-day text, or null
+  let offset = 0;          // index of the first cell the band shows
+  let cells = [];          // every cell at the current scale, oldest first
+  let entry = null;        // the entry message's elements while it is shown: { box, out, up, across, head }
+
+  // Every month (or day) from the first day of data to today, with its units.
+  function buildCells() {
+    const { first, today } = window.permitDates;
+    const units = {};
+    const key = scale === 'months' ? (d) => d.slice(0, 7) : (d) => d;
+    (window.permitRows || []).forEach((r) => { units[key(r.IssuedDate)] = (units[key(r.IssuedDate)] || 0) + (parseInt(r.Units) || 0); });
+    cells = [];
+    const d = new Date(first + 'T00:00:00'), end = new Date(today + 'T00:00:00');
+    while (d <= end) {
+      const y = d.getFullYear(), m = d.getMonth(), day = d.getDate();
+      if (scale === 'months') {
+        const last = new Date(y, m + 1, 0).getDate();
+        const b = `${y}-${two(m + 1)}-${two(last)}`;
+        cells.push({ a: `${y}-${two(m + 1)}-01`, b: b > today ? today : b, text: two(m + 1), group: String(y), units: units[`${y}-${two(m + 1)}`] || 0 });
+        d.setMonth(m + 1, 1);
+      } else {
+        const a = `${y}-${two(m + 1)}-${two(day)}`;
+        cells.push({ a, b: a, text: two(day), group: `${MONTH[m]} ${y}`, units: units[a] || 0 });
+        d.setDate(day + 1);
+      }
+    }
+  }
+  // Put the band where the selection starts, or at the newest cells if nothing is selected.
+  function aimBand() {
+    const most = Math.max(0, cells.length - VIEW[scale]);
+    const at = sel ? cells.findIndex((c) => c.b >= sel.from) - 2 : most;
+    offset = Math.max(0, Math.min(most, at));
+  }
+
+  function drawStep1() {
+    const now = window.permitDates.range.name;
+    return '<div class="dw-row lab">' +
+      [...PERIODS, ...window.permitDates.years().map((y) => [y, y])].map(([name, text]) => `<span data-act="period" data-name="${name}" class="${now === name ? 'on' : ''}">${text}${name === 'all' ? window.permitDates.first.slice(0, 4) : ''}</span>`).join('') +
+      `<span data-act="choose" class="${now === 'custom' ? 'on' : ''}">Choose<br>dates</span></div>`;
+  }
+  // The name under a run of cells. A month with only a few of its days in view gets a short name, or none.
+  const groupText = (g, count) => (scale === 'months' || count >= 5 ? g : count >= 2 ? g.slice(0, 3) : '');
+  function drawStep2() {
+    const shown = cells.slice(offset, offset + VIEW[scale]);
+    const max = Math.max(1, ...cells.map((c) => c.units));
+    const grid = `grid-template-columns:repeat(${shown.length},1fr)`;
+    const cols = shown.map((c, i) => {
+      const inside = sel && c.a >= sel.from && c.b <= sel.to;              // wholly selected
+      const touches = sel && c.b >= sel.from && c.a <= sel.to && !inside;   // a month only partly selected
+      const brk = i > 0 && c.group !== shown[i - 1].group;                  // New Year, or the turn of a month
+      return `<span class="dw-col${inside ? ' sel' : ''}${touches ? ' part' : ''}${brk ? ' brk' : ''}" data-act="cell" data-i="${offset + i}">` +
+        `<span class="bar"><i style="height:${c.units ? Math.max(3, Math.round(c.units / max * 100)) : 0}%"></i></span>` +
+        `<span class="cell">${c.text}</span></span>`;
+    }).join('');
+    const groups = [...new Set(shown.map((c) => c.group))];
+    const canLeft = offset > 0, canRight = offset + VIEW[scale] < cells.length;
+    return `<div class="dw-top lab"><span class="range">${sel ? `${sel.from} to ${sel.to}` : '&nbsp;'}</span>` +
+        `<span class="dw-scale"><span data-act="scale" data-scale="months" class="${scale === 'months' ? 'on' : ''}">Months</span>` +
+        `<span data-act="scale" data-scale="days" class="${scale === 'days' ? 'on' : ''}">Days</span></span></div>` +
+      `<div class="dw-band">` +
+        (canLeft ? '<span class="dw-move l" data-act="move" data-by="-1">\u25C0</span>' : '') +
+        (canRight ? '<span class="dw-move r" data-act="move" data-by="1">\u25B6</span>' : '') +
+        `<div class="dw-colrow ${scale}" style="${grid}">${cols}</div>` +
+        `<div class="dw-groups" style="grid-template-columns:${groups.map((g) => shown.filter((c) => c.group === g).length + 'fr').join(' ')}">${groups.map((g) => `<span>${groupText(g, shown.filter((c) => c.group === g).length)}</span>`).join('')}</div>` +
+      `</div>` +
+      `<div class="dw-foot lab"><span>Select a period</span><span data-act="back">Back</span><span data-act="clear">Clear</span><span data-act="done" class="on">Done</span></div>`;
+  }
+  function draw() {
+    win.innerHTML = step === 1 ? drawStep1() : drawStep2();
+    place();
+  }
+
+  // The window is exactly the right panel: its left edge on the centre divider, its top edge on
+  // the rule under the totals. Everything else is dimmed except the total it changes.
+  function place() {
+    if (!win) return;
+    const chart = document.querySelector('.chart-section').getBoundingClientRect();
+    const sep = document.querySelector('.sep-line').getBoundingClientRect();
+    Object.assign(win.style, { left: sep.right + 'px', right: '0', top: chart.top + 'px' });
+    Object.assign(dimLeft.style, { left: '0', top: '0', bottom: '0', width: sep.left + 'px' });
+    Object.assign(dimBelow.style, { left: sep.right + 'px', right: '0', bottom: '0', top: win.getBoundingClientRect().bottom + 'px' });
+    if (entry) {
+      // The message ends a little left of the centre divider. The arrow leaves the middle of its right side,
+      // turns up halfway to the window, then turns right into the middle of the window's left edge.
+      const T = 3.4, HEAD = 17, rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const w = win.getBoundingClientRect(), gap = 5 * rem, width = Math.min(46 * rem, sep.left - gap - 2 * rem);
+      Object.assign(entry.box.style, { width: width + 'px', left: (sep.left - gap - width) + 'px', top: (innerHeight * 0.34) + 'px' });
+      const b = entry.box.getBoundingClientRect();
+      const yBox = b.top + b.height / 2, yWin = w.top + w.height / 2, x = b.right + (w.left - b.right) / 2;
+      Object.assign(entry.out.style,    { left: b.right + 'px', top: (yBox - T / 2) + 'px', width: (x + T / 2 - b.right) + 'px', height: T + 'px' });
+      Object.assign(entry.up.style,     { left: (x - T / 2) + 'px', top: (yWin - T / 2) + 'px', width: T + 'px', height: (yBox - yWin + T) + 'px' });
+      Object.assign(entry.across.style, { left: x + 'px', top: (yWin - T / 2) + 'px', width: (w.left - HEAD - x + 1) + 'px', height: T + 'px' });
+      Object.assign(entry.head.style,   { left: (w.left - HEAD - 1) + 'px', top: (yWin - 11) + 'px', borderWidth: `11px 0 11px ${HEAD}px` });
+    }
+    // the arrows sit level with the row of cells
+    const cell = win.querySelector('.dw-col .cell'), band = win.querySelector('.dw-band');
+    if (cell && band) win.querySelectorAll('.dw-move').forEach((m) => {
+      m.style.top = (cell.getBoundingClientRect().top - band.getBoundingClientRect().top) + 'px';
+      m.style.height = cell.getBoundingClientRect().height + 'px';
+    });
+  }
+
+  function open() {
+    if (win || !window.permitDates) return;
+    step = 1;
+    win = document.createElement('div'); win.className = 'dw';
+    dimLeft = document.createElement('div'); dimBelow = document.createElement('div');
+    dimLeft.className = dimBelow.className = 'dw-dim';
+    document.body.append(dimLeft, dimBelow, win);
+    document.body.classList.add('dates-open');
+    win.addEventListener('click', onClick);
+    win.addEventListener('wheel', onWheel, { passive: false });
+    dimLeft.addEventListener('click', close); dimBelow.addEventListener('click', close);
+    draw();
+  }
+  // The message on entry: the window opens itself and the message says what the page opened on.
+  // It goes away with the first click anywhere in the window, on Continue, or when the window closes.
+  function showEntry() {
+    open();
+    if (!win) return;
+    const make = (cls, html = '') => { const el = document.createElement('div'); el.className = cls; el.innerHTML = html; document.body.append(el); return el; };
+    entry = {
+      out: make('de-line'), up: make('de-line'), across: make('de-line'), head: make('de-head'),
+      box: make('de', '<p>This page opens on housing units permitted in the past 12 months. Please use the date selection to see other periods.</p><span>Continue</span>'),
+    };
+    entry.box.querySelector('span').addEventListener('click', close);
+    place();
+  }
+  function hideEntry() {
+    if (!entry) return;
+    Object.values(entry).forEach((el) => el.remove());
+    entry = null;
+  }
+  function close() {
+    if (!win) return;
+    hideEntry();
+    [win, dimLeft, dimBelow].forEach((el) => el.remove());
+    win = dimLeft = dimBelow = null;
+    document.body.classList.remove('dates-open');
+  }
+
+  // A trackpad or a mouse wheel moves the band, one cell at a time. Sideways movement moves it directly;
+  // up and down move it too (down = later), by the usual convention, since the window has nothing to scroll.
+  let wheelSum = 0;
+  function onWheel(e) {
+    if (step !== 2) return;
+    e.preventDefault();
+    wheelSum += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const WHEEL_PX = 30;   // distance that counts as one cell
+    if (Math.abs(wheelSum) < WHEEL_PX) return;
+    const by = Math.trunc(wheelSum / WHEEL_PX);
+    wheelSum -= by * WHEEL_PX;
+    const to = Math.max(0, Math.min(cells.length - VIEW[scale], offset + by));
+    if (to !== offset) { offset = to; draw(); }
+  }
+
+  function onClick(e) {
+    const t = e.target.closest('[data-act]');
+    if (!t) return;
+    hideEntry();
+    const act = t.dataset.act;
+    if (act === 'period') { window.setPermitRange(window.permitDates.named(t.dataset.name)); close(); return; }
+    if (act === 'done') { close(); return; }
+    if (act === 'choose') {
+      const r = window.permitDates.range;
+      sel = r.name === 'custom' ? { from: r.from, to: r.to } : null;   // start empty unless dates were already chosen
+      step = 2; buildCells(); aimBand();
+    }
+    if (act === 'back') step = 1;
+    if (act === 'scale') { scale = t.dataset.scale; buildCells(); aimBand(); }
+    if (act === 'move') offset = Math.max(0, Math.min(cells.length - VIEW[scale], offset + STEP[scale] * +t.dataset.by));
+    if (act === 'clear') { sel = null; window.setPermitRange(window.permitDates.named(window.permitDates.opening)); }
+    if (act === 'cell') {
+      // A click can only make the selection larger. A click inside it does nothing; Clear starts over.
+      const c = cells[+t.dataset.i];
+      if (!sel) sel = { from: c.a, to: c.b };
+      else if (c.a < sel.from) sel.from = c.a;
+      else if (c.b > sel.to) sel.to = c.b;
+      else return;
+      window.setPermitRange({ name: 'custom', from: sel.from, to: sel.to, label: 'chosen dates', crumb: `${sel.from} to ${sel.to}` });
+    }
+    draw();
+  }
+
+  document.addEventListener('click', (e) => { if (e.target.closest('#date-ctl')) open(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  window.addEventListener('resize', place);
+
+  // Show the entry message once per browser session, as soon as the page has its data (the page sends
+  // 'permit-range' after every redraw). Not on a narrow window, where the panels are stacked and there is
+  // no left half to hold it. Adding ?entry=1 to the address shows it again.
+  document.addEventListener('permit-range', () => {
+    const again = new URLSearchParams(location.search).get('entry') === '1';
+    if ((sessionStorage.getItem('permit-entry-seen') && !again) || innerWidth < 900) return;
+    sessionStorage.setItem('permit-entry-seen', '1');
+    showEntry();
+  }, { once: true });
+})();
+</script>

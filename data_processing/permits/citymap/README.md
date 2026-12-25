@@ -11,9 +11,11 @@ Places the permit drawings on a map of Detroit and groups nearby permits into cl
 | `map_clusters.html` | The city map page: neighborhoods, the river, one dot per permit, and an outline with a unit count around each cluster      |
 | `clusters/NN.svg`   | One detail view per cluster: its drawings among every existing building and the paved roads around them. NN is the cluster's number, ranked by units |
 
-Both are written to `website/public/projects/permits/citymap/`. Neither is saved in this repository. They are rebuilt every time the website is built.
+A map is built for each of two periods, year to date and the past 12 months. Each goes in its own folder, `citymap/ytd/` and `citymap/12m/`, inside `website/public/projects/permits/`. Neither is saved in this repository. They are rebuilt every time the website is built.
 
 ## How it works
+
+`build_periods.sh` runs once per period: `filter_dates.cpp` copies the permit file keeping only that period's permits, then `build.sh` draws a map from that copy.
 
 `build.sh` runs five steps in order.
 
@@ -35,6 +37,8 @@ The map is drawn as seen from the south-east, with the river at the bottom. The 
 
 | File or folder                       | Contents                                                                                                             |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `build_periods.sh`                   | Builds one map for each period                                                                                       |
+| `filter_dates.cpp`                   | Copies the permit file, keeping the permits issued in one period                                                     |
 | `build.sh`                           | Compiles and runs the five steps                                                                                     |
 | `index.cpp`                          | Step 1                                                                                                               |
 | `clusters.cpp`                       | Step 2. The rule's settings are at the top of the file                                                               |
@@ -52,7 +56,7 @@ Two water files are needed because the Census file stops at the international bo
 ## Running it
 
 ```
-./build.sh
+./build_periods.sh
 ```
 
 It needs a C++17 compiler (`g++`) and `curl`, and it needs `permits_passed.csv` to be in the website's permit folder. It reuses the responses saved by the drawing program in `../massing/data/`, and keeps its own downloads and intermediate files in a `cache/` folder that is not saved in this repository.
