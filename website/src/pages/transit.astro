@@ -2,6 +2,7 @@
 // src/pages/transit.astro
 // Loads four data files from public/projects/transit/:
 //   transit_flows.json, municipalities.geojson, tracts.geojson, rail_corridor.geojson
+import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: counts visits, no cookies
 ---
 
 <html lang="en">
@@ -380,6 +381,7 @@
       #rotate-note .sub { font-family: 'Courier New', Courier, monospace; font-size: 0.8rem; color: #5a7fa8; line-height: 1.6; }
     }
   </style>
+<Analytics />
 </head>
 <body>
 

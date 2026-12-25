@@ -70,6 +70,7 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
   hour12: false,
   timeZone: 'America/Detroit'
 }).replace(' ', 'T') + ' EST';
+import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: counts visits, no cookies
 ---
 
 <html lang="en">
@@ -893,6 +894,7 @@ const lastUpdated = buildDate.toLocaleString('sv-SE', {
     .left-title h1 { font-size: 1.8rem; }
   }
   </style>
+    <Analytics />
   </head>
   <body>
     <div class="stage">

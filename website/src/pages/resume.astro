@@ -1,4 +1,5 @@
 ---
+import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: counts visits, no cookies
 ---
 <html lang="en">
   <head>
@@ -118,6 +119,7 @@
       .entry-body   { grid-area: body; }
   }
   </style>
+    <Analytics />
   </head>
   <body>
 

@@ -21,6 +21,7 @@ const projects = [
 // TEMPORARY: projects under construction (greyed out, taped off, no hover). Remove an id
 // when that project is ready; when none are left, also delete the "under construction" CSS.
 const wip = [];
+import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: counts visits, no cookies
 ---
 <html lang="en">
   <head>
@@ -105,6 +106,7 @@ const wip = [];
         background: url("/projects-page/tape.webp") 0 0 / 100% 100% no-repeat;
         image-rendering: pixelated; }
     </style>
+    <Analytics />
   </head>
   <body>
     <a class="home-btn" href="/">Homepage</a>

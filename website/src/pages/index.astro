@@ -1,5 +1,6 @@
 ---
 import FibonacciBand from '../components/FibonacciBand.astro';
+import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: counts visits, no cookies
 ---
 
 <html lang="en">
@@ -533,6 +534,7 @@ import FibonacciBand from '../components/FibonacciBand.astro';
 
 
 		</style>
+	  <Analytics />
 	</head>
 		<body>
 

@@ -7,6 +7,7 @@
 //   pdftoppm -png -r 144 portfolio.pdf page
 //   (convert the wide content pages to spread-N.webp; drop the blank covers)
 const spreads = [1, 2, 3, 4].map((n) => `/architecture/spread-${n}.webp`);
+import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: counts visits, no cookies
 ---
 
 <html lang="en">
@@ -142,6 +143,7 @@ const spreads = [1, 2, 3, 4].map((n) => `/architecture/spread-${n}.webp`);
         pointer-events: none;
       }
     </style>
+    <Analytics />
   </head>
   <body>
     <div class="carousel">
