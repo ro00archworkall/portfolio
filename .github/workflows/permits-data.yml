@@ -1,17 +1,15 @@
-# Hourly permit data update.
+# Permit data update, started by hand.
 #
 # Runs data_processing/permits/pipeline_counts.py, which downloads Detroit's building permits and writes
 # the two data files, then saves them (with the time of the run) where the website reads them. The
 # commit starts a new build of the website.
 #
-# This does the same job as the hourly task on the Raspberry Pi. It was added on 2026-12-25 so this
-# repository has its own data update.
+# The hourly update is done by a task on the Raspberry Pi, which does the same steps. This job is the
+# backup for when the Pi cannot be reached: start it from the Actions tab.
 name: Permit data update
 
 on:
-  schedule:
-    - cron: "30 * * * *"     # half past every hour (GitHub may start it some minutes late)
-  workflow_dispatch:          # and by hand, from the Actions tab
+  workflow_dispatch:          # by hand only, from the Actions tab
 
 permissions:
   contents: write             # the job commits the data files
