@@ -993,9 +993,15 @@ import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: coun
 					});
 					bands.push(list);
 				}
-				// The opening cut plays once per visit, and not at all for people who ask their device for reduced motion.
+				/* When the opening cut plays. The browser says how this load came about:
+				     'reload'       the reload button            -> plays
+				     'back_forward' the back or forward button   -> does not play
+				     'navigate'     a link or a typed address    -> plays only the first time in this tab (so coming
+				                                                    back by a page's "Homepage" link does not replay it)
+				   and never for people who ask their device for reduced motion. */
+				const how = (performance.getEntriesByType('navigation')[0] || {}).type || 'navigate';
 				let seen = false; try { seen = !!sessionStorage.getItem('up-cut-seen'); sessionStorage.setItem('up-cut-seen', '1'); } catch {}
-				const playCut = !seen && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+				const playCut = (how === 'reload' || (how === 'navigate' && !seen)) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 				if (playCut) document.body.classList.add('up-intro', 'up-blank', 'up-tight', 'up-nostrip');   // set before the prints exist, so they are first drawn as the blank sheet
 				let html = '';
 				for (let k = 0; k < 2 * BANDS; k++) {          // two copies, so the loop is always longer than the screen
