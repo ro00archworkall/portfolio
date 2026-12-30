@@ -185,7 +185,7 @@ function gifSrcFor(cell: string): string | undefined {
 <div class={`band band-${bandNumber}`}>
 	<div class="grid">
 		{BAND_CELLS.map((cell) => (
-			<div class={`unit ${cell.name}`} style={styleFor(cell.name)} data-gif={gifSrcFor(cell.name)} data-full={placement[cell.name]?.url}></div>
+			<div class={`unit ${cell.name}`} style={styleFor(cell.name)} data-size={cell.size} data-gif={gifSrcFor(cell.name)} data-full={placement[cell.name]?.url}></div>
 		))}
 	</div>
 </div>

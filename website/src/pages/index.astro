@@ -377,23 +377,63 @@ import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: coun
 			}
 			body.menu-open .hero-info-label { opacity: 1; }
 
-			/* ── PHONES, UPRIGHT: for now, a note asking to turn the phone sideways ──
-			   (An upright design for this page is still to come; sideways shows the desktop page.) */
-			#rotate-note { display: none; }
+			/* ── PHONES, UPRIGHT ──
+			   A page of its own, built by the last script on this page from the same prints the bands hold.
+			   The screen is 15 mat columns wide (--uc is one column): a 2-column lane at the left for the Menu
+			   strip, which no print ever enters, and a 13-column band beside it that runs down the screen.
+			   Each band's prints are laid out again for that width (see SLOTS in the script). As on the wide
+			   page, every menu box is exactly one print: the four links are the four 5-column prints at the
+			   top of a band, and the About panel is its 13-column print. */
+			#up { display: none; }
 			@media (max-width: 600px) and (orientation: portrait) {
-				#rotate-note {
-					display: flex; position: fixed; inset: 0; z-index: 99999; background: #4A6B63;
-					flex-direction: column; align-items: center; justify-content: center; gap: 22px;
-					padding: 0 40px; text-align: center;
-				}
-				#rotate-note .phone {   /* a phone outline, lying on its side */
-					width: 64px; height: 36px; border: 2px solid #f0ede6; border-radius: 6px; position: relative;
-				}
-				#rotate-note .phone::after {   /* its button */
-					content: ''; position: absolute; right: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px;
-					border-radius: 50%; background: #f0ede6;
-				}
-				#rotate-note .sub { font-family: 'Inter', sans-serif; font-weight: 500; font-size: 1rem; letter-spacing: 0.04em; line-height: 1.6; color: #f0ede6; }
+				:root { --uc: calc(100vw / 15); }
+				.bands-container, .hero-wrapper, .hero-nav, .hero-info, .hero-info-label { display: none; }
+				body::before { background: #4A6B63 url('/homepage/cutting-mat.svg') left top / calc(var(--uc) * 51) auto; }   /* the mat at the same scale as the prints */
+				#up { display: block; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+				#up-roll { position: fixed; inset: 0; overflow-y: scroll; scrollbar-width: none; }
+				#up-prints { position: relative; margin-left: calc(var(--uc) * 2); margin-top: calc(var(--uc) * 3); height: calc(var(--uc) * 564); }   /* 2 copies of 6 bands, 47 rows each */
+				.up-print { position: absolute; box-sizing: border-box; padding: 1.5px; transition: padding .5s ease-in-out; }
+				.up-print b { display: block; position: relative; width: 100%; height: 100%; box-shadow: 0 1px 1px rgba(0,0,0,.3), 0 4px 10px rgba(0,0,0,.25); transition: box-shadow .6s; }
+				.up-print s { position: absolute; inset: 0; background-size: cover; background-position: center; }   /* the image; any brightness correction sits here */
+				.up-print s img { width: 100%; height: 100%; object-fit: cover; display: block; }
+				/* the strip: tracing paper in its own lane */
+				#up-strip { position: fixed; left: 0; top: 0; bottom: 0; width: calc(var(--uc) * 2); background: rgba(255,255,255,.45); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); cursor: pointer; }
+				#up-strip span { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%) rotate(-90deg); font: 700 calc(var(--uc) * .85) 'Inter', sans-serif; letter-spacing: .14em; color: #1a1a1a; }
+				body.up-nostrip #up-strip { transform: translateX(-125%) rotate(-1.2deg); }
+				/* the menu */
+				.up-tile, .up-tag, .up-about { position: absolute; opacity: 0; pointer-events: none; transition: opacity .4s; }
+				body.up-open .up-tile, body.up-open .up-tag, body.up-open .up-about { opacity: 1; pointer-events: auto; }
+				.up-tile { box-sizing: border-box; padding: 1.5px; text-decoration: none; }
+				.up-tile span { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; background: rgba(255,255,255,.55); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); font: 600 calc(var(--uc) * .62) 'Inter', sans-serif; letter-spacing: .04em; color: #1a1a1a; }
+				.up-tag { left: 0; right: 0; height: var(--uc); }
+				.up-tag span { position: absolute; left: 1.5px; top: calc(var(--uc) * .1); font: 700 calc(var(--uc) * .68) 'Courier New', Courier, monospace; color: #C8372D; background: rgba(240,237,230,.9); padding: 0 calc(var(--uc) * .25); line-height: calc(var(--uc) * .8); }
+				.up-tag b { position: absolute; left: calc(var(--uc) * 7.4); right: var(--uc); top: calc(var(--uc) * .42); height: 4px; background: repeating-linear-gradient(90deg, #C8372D 0 11px, transparent 11px 20px); }
+				.up-tag u { position: absolute; right: var(--uc); top: calc(var(--uc) * .42); width: 4px; height: calc(var(--uc) * .75); background: #C8372D; }
+				.up-about { box-sizing: border-box; padding: 1.5px; }
+				.up-about div { width: 100%; height: 100%; box-sizing: border-box; background: rgba(240,237,230,.95); padding: calc(var(--uc) * .5) calc(var(--uc) * .75); font: 500 calc(var(--uc) * .485)/1.46 'Inter', sans-serif; color: #1a1a1a; overflow: hidden; }
+				.up-about p { margin: 0 0 calc(var(--uc) * .28); font-size: inherit; }
+				.up-about strong { font-weight: 700; }
+				.up-about .see { color: #C8372D; } .up-about .how { color: #5A7FA8; } .up-about .what { color: #4A6B63; }
+				.lightbox-close { top: 16px; right: 16px; padding: 8px 16px; font-size: 14px; }
+
+				/* The opening cut (once per visit). Before it, one blank sheet of worn paper covers the screen:
+				   the first prints (.p) and the offcuts (.up-off, paper that carries no print) lie edge to edge.
+				   --up-paper is one picture of the whole sheet, drawn once; each piece shows its own part of it. */
+				.up-print.p b::after, .up-off { background: #efece3 var(--up-paper) no-repeat; background-size: calc(var(--uc) * 15) calc(var(--uc) * 43); background-position: var(--px, 0) var(--py, 0); }
+				.up-print.p b::after { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity .7s; }   /* the blank face, over the image until it comes up */
+				body.up-blank .up-print.p b::after { opacity: 1; }
+				body.up-tight .up-print { padding: 0; }
+				body.up-intro .up-print b { box-shadow: none; }
+				.up-off { position: absolute; z-index: 3; }
+				/* A cut is shown by what the paper does, not by a drawn line. Just behind the knife the slit is
+				   pushed open and the paper lifts (.k, a short zone that travels with the knife); further back
+				   the paper has settled together again and only a hairline remains (.s). */
+				.up-cut { position: absolute; height: 14px; margin-top: -7px; transform-origin: 0 50%; pointer-events: none; z-index: 4; }
+				.up-cut .s { position: absolute; left: 0; right: 0; top: 50%; height: 1px; margin-top: -.5px; background: rgba(38,56,50,.5); box-shadow: 0 -1px 0 rgba(255,255,255,.28), 0 1px 1px rgba(45,34,18,.12); }
+				.up-cut .k { position: absolute; left: -58px; width: 58px; top: 0; bottom: 0;
+					background: linear-gradient(to bottom, rgba(255,255,255,0) 14%, rgba(255,255,255,.5) 45%, transparent 45%, transparent 55%, rgba(45,34,18,.26) 55%, rgba(45,34,18,0) 96%);
+					-webkit-mask-image: linear-gradient(to right, transparent 0, #000 62%, #000 86%, transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 62%, #000 86%, transparent 100%); }
+				.up-cut .k u { position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: #273e38; clip-path: polygon(0 50%, 72% 0, 100% 50%, 72% 100%); }
 			}
 
 
@@ -539,10 +579,10 @@ import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: coun
 		<body>
 
 
-		<!-- shown only on an upright phone (see #rotate-note in the styles) -->
-		<div id="rotate-note">
-			<div class="phone"></div>
-			<div class="sub">Please turn your phone sideways to view this page.</div>
+		<!-- the upright phone page (see "PHONES, UPRIGHT" in the styles); the last script fills it -->
+		<div id="up">
+			<div id="up-roll"><div id="up-prints"></div></div>
+			<div id="up-strip"><span>Menu</span></div>
 		</div>
 
 		<div class="hero-wrapper">
@@ -812,7 +852,8 @@ import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: coun
 				let wheelLastFrame = performance.now();
 
 				const maxSpeed = () => MAX_BANDS_PER_SEC * stride;  // px per second; stride changes on resize
-				const userMoving = () => !isAnimating && !document.body.classList.contains('menu-open');
+				const uprightPhone = window.matchMedia('(max-width: 600px) and (orientation: portrait)');   // the upright phone page moves by itself (last script)
+				const userMoving = () => !uprightPhone.matches && !isAnimating && !document.body.classList.contains('menu-open');
 
 				function addPending(dy) {
 					const cap = maxSpeed() * MAX_PENDING_SEC;
@@ -820,7 +861,7 @@ import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: coun
 				}
 
 				window.addEventListener('wheel', function (e) {
-					if (e.ctrlKey) return;  // pinch-zoom
+					if (e.ctrlKey || uprightPhone.matches) return;  // pinch-zoom; the upright phone page
 					e.preventDefault();
 					if (!userMoving()) return;
 					// deltaMode: 0 = pixels, 1 = lines, 2 = pages
@@ -893,9 +934,11 @@ import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: coun
 
 		// One listener for every cell — current and future (survives infinite scroll)
 		document.addEventListener('click', (e) => {
-			if (document.body.classList.contains('menu-open')) return; // ignore in menu mode
+			if (document.body.classList.contains('menu-open') || document.body.classList.contains('up-open')) return; // ignore in menu mode
 			if (lightbox.contains(e.target)) return;                   // overlay clicks close below
-			const cell = e.target.closest('.unit');
+			const print = e.target.closest('.up-print');                // a print on the upright phone page
+		if (print) { if (print.dataset.full) openLightbox(print.dataset.full); return; }
+		const cell = e.target.closest('.unit');
 			if (!cell) return;
 			const bg = getComputedStyle(cell).backgroundImage;
 			if (!bg || bg === 'none') return;                          // skip color-only cells
@@ -908,6 +951,166 @@ import Analytics from '@vercel/analytics/astro';   // Vercel Web Analytics: coun
 		document.addEventListener('keydown', (e) => {
 			if (e.key === 'Escape') closeLightbox();
 		});
+	</script>
+
+
+	<script>
+		/* ── The upright phone page ──
+		   Built the first time the window is an upright phone, from the prints already in the bands. */
+		(() => {
+			const upright = window.matchMedia('(max-width: 600px) and (orientation: portrait)');
+			let built = false;
+			const start = () => { if (upright.matches && !built) { built = true; build(); } };
+			upright.addEventListener('change', start);
+			start();
+
+			function build() {
+				const roll = document.getElementById('up-roll'), prints = document.getElementById('up-prints'), strip = document.getElementById('up-strip');
+				const u = window.innerWidth / 15;              // one mat column, in px
+				const BAND = 47, BANDS = 6, LOOP = BAND * BANDS * u;   // a band is 47 rows long; the six bands end to end are one loop
+				/* Where each print size goes in an upright band, as (column, row), in the order they are filled:
+				   four 5s in a block with three 3s beside them, one empty row, the 13, the two 8s each with a 5,
+				   a 3 and a 2, then the remaining 3s and 2s. */
+				const SLOTS = {
+					13: [[0,11]],
+					8:  [[0,24],[5,32]],
+					5:  [[0,0],[5,0],[0,5],[5,5],[8,24],[0,32]],
+					3:  [[10,0],[10,3],[10,6],[8,29],[0,37],[0,40],[3,40],[6,40]],
+					2:  [[11,29],[3,37],[9,40],[11,40],[0,43],[2,43],[4,43],[6,43],[8,43],[10,43],[0,45],[2,45]],
+				};
+				const LINKS = [['Projects', '/projects', 0, 0], ['Architecture', '/architecture', 5, 0], ['Resume', '/resume', 0, 5], ['Maps', '/maps', 5, 5]];
+				const about = document.querySelector('.hero-info').innerHTML;
+				const box = (x, y, w, h) => `left:calc(var(--uc) * ${x});top:calc(var(--uc) * ${y});width:calc(var(--uc) * ${w});height:calc(var(--uc) * ${h})`;
+
+				// Each band's prints, read from the wide page's first copy of that band (cells are in size order there).
+				const bands = [];
+				for (let n = 1; n <= BANDS; n++) {
+					const used = {}, list = [];
+					document.querySelector('.band-' + n).querySelectorAll('.unit[style]').forEach(cell => {
+						const size = +cell.dataset.size, slot = (SLOTS[size] || [])[used[size] = (used[size] ?? -1) + 1];
+						if (!slot) return;
+						list.push({ x: slot[0], y: slot[1], size, image: cell.style.backgroundImage, filter: cell.style.filter, full: cell.dataset.full || '', gif: cell.dataset.gif || '' });
+					});
+					bands.push(list);
+				}
+				// The opening cut plays once per visit, and not at all for people who ask their device for reduced motion.
+				let seen = false; try { seen = !!sessionStorage.getItem('up-cut-seen'); sessionStorage.setItem('up-cut-seen', '1'); } catch {}
+				const playCut = !seen && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+				if (playCut) document.body.classList.add('up-intro', 'up-blank', 'up-tight', 'up-nostrip');   // set before the prints exist, so they are first drawn as the blank sheet
+				let html = '';
+				for (let k = 0; k < 2 * BANDS; k++) {          // two copies, so the loop is always longer than the screen
+					const top = k * BAND;
+					for (const p of bands[k % BANDS]) html += `<i class="up-print" data-full="${p.full}" style="${box(p.x, top + p.y, p.size, p.size)}"><b><s style='background-image:${p.image};${p.filter ? 'filter:' + p.filter : ''}'>${p.gif ? `<img src="${p.gif}" alt="">` : ''}</s></b></i>`;
+					for (const [name, href, x, y] of LINKS) html += `<a class="up-tile" href="${href}" style="${box(x, top + y, 5, 5)}"><span>${name}</span></a>`;
+					html += `<div class="up-tag" style="top:calc(var(--uc) * ${top + 10})"><span>About this site</span><b></b><u></u></div>`;
+					html += `<div class="up-about" style="${box(0, top + 11, 13, 13)}"><div>${about}</div></div>`;
+				}
+				prints.innerHTML = html;
+
+				/* ---------- position, drift, menu ----------
+				   The page opens at the start of the second copy and is kept within one loop around it, so it
+				   can be moved either way without end. */
+				let held = 0, drifting = false, banked = 0, cutDone = true;
+				const isOpen = () => document.body.classList.contains('up-open');
+				roll.scrollTop = LOOP;
+				function openMenu() {                          // glide to the nearest band's start, then show the menu on its prints
+					roll.scrollTo({ top: Math.round(roll.scrollTop / (BAND * u)) * BAND * u, behavior: 'smooth' });
+					document.body.classList.add('up-open');
+				}
+				const closeMenu = () => document.body.classList.remove('up-open');
+				strip.addEventListener('click', () => isOpen() ? closeMenu() : openMenu());
+				prints.addEventListener('click', e => { if (isOpen() && !e.target.closest('.up-tile')) { closeMenu(); e.stopPropagation(); } }, true);   // a tap beside the links closes the menu
+				['touchstart', 'wheel', 'mousedown'].forEach(type => roll.addEventListener(type, () => { held = performance.now(); if (!cutDone) finish(true); }, { passive: true }));
+				['touchmove', 'wheel'].forEach(type => roll.addEventListener(type, closeMenu, { passive: true }));   // moving the page closes the menu
+				(function tick(now) {
+					if (upright.matches) {
+						if (drifting && !isOpen() && !document.querySelector('.lightbox.open') && now - held > 2500) {   // the slow drift: 21 px a second, in whole px
+							banked += 0.35; if (banked >= 1) { roll.scrollTop += 1; banked -= 1; }
+						}
+						if (!isOpen()) { if (roll.scrollTop >= 1.5 * LOOP) roll.scrollTop -= LOOP; else if (roll.scrollTop < 0.5 * LOOP) roll.scrollTop += LOOP; }
+					}
+					requestAnimationFrame(tick);
+				})(0);
+
+				/* ---------- the opening cut ---------- */
+				if (!playCut) { drifting = true; return; }
+				cutDone = false;
+				const anims = [], timers = [];
+				let seed = 1871; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;   // fixed seed: the same sheet and the same motion every time
+				const LANE = 2, TOP = 3, ROWS = 40, Y0 = BAND * BANDS;   // the sheet covers the strip's lane, the 3 rows above the band, and 40 rows of the band; Y0 = the row the page opens on
+				// The sheet's paper, drawn once as one picture: a sheet that has been worked on at a drafting table.
+				(function paper() {
+					const W = Math.round(15 * u), H = Math.round(43 * u), cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+					const blot = (x, y, r, col, a) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(.6, `rgba(${col},${a * .5})`); gr.addColorStop(1, `rgba(${col},0)`); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
+					const scuff = (x1, y1, x2, y2, s) => { g.lineWidth = 1; g.strokeStyle = `rgba(255,255,255,${.3 * s})`; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.strokeStyle = `rgba(60,48,30,${.16 * s})`; g.beginPath(); g.moveTo(x1 + 1, y1 + 1.2); g.lineTo(x2 + 1, y2 + 1.2); g.stroke(); };
+					g.fillStyle = 'rgba(250,250,247,.35)'; g.fillRect(0, 0, W, H);
+					for (let k = 0; k < 16; k++) { const x = rnd() * W, y = rnd() * H, l = 60 + rnd() * 150, a = -.5 + rnd() * .35, gr = g.createLinearGradient(x, y, x + Math.cos(a) * l, y + Math.sin(a) * l);
+						gr.addColorStop(0, 'rgba(70,72,80,0)'); gr.addColorStop(.3, `rgba(70,72,80,${.03 + rnd() * .035})`); gr.addColorStop(1, 'rgba(70,72,80,0)');
+						g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = gr; g.translate(-x, -y); g.fillRect(x, y - 9 - rnd() * 14, l, 18 + rnd() * 26); g.restore(); }   // graphite dragged by the side of a hand
+					for (let k = 0; k < 5; k++) { const x = rnd() * W * .8, y = rnd() * H * .9, w = 40 + rnd() * 70, h = 14 + rnd() * 22; g.save(); g.translate(x, y); g.rotate((rnd() - .5) * .5); g.fillStyle = 'rgba(255,255,255,.16)'; g.filter = 'blur(3px)'; g.fillRect(0, 0, w, h); g.restore(); g.filter = 'none'; }   // erased patches
+					for (const [x1, y1, x2, y2] of [[W * .08, -5, W * .11, H + 5], [-5, H * .18, W + 5, H * .185], [W * .2, H * .52, W * .97, H * .44]]) { g.strokeStyle = 'rgba(72,74,82,.13)'; g.lineWidth = .7; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }   // faint pencil lines
+					g.strokeStyle = 'rgba(72,74,82,.3)'; g.lineWidth = .8; for (let k = 1; k < 15; k++) { g.beginPath(); g.moveTo(k * u + (rnd() - .5), 2); g.lineTo(k * u + (rnd() - .5), 6 + rnd() * 3); g.stroke(); }   // pencil ticks along the top edge
+					for (let k = 0; k < 12; k++) { const x = rnd() * W, y = rnd() * H, a = rnd() * 6.28, l = 14 + rnd() * 46; scuff(x, y, x + Math.cos(a) * l, y + Math.sin(a) * l, .55); }   // short knife scuffs from earlier work
+					for (let k = 0; k < 8; k++) blot(rnd() * W, rnd() * H, 4 + rnd() * 7, '70,72,80', .07);
+					for (let k = 0; k < 480; k++) { const x = rnd() * W, y = rnd() * H, a = rnd() * 6.28, l = 4 + rnd() * 13; g.strokeStyle = `rgba(${rnd() < .5 ? '255,255,255' : '90,75,50'},${.04 + rnd() * .07})`; g.lineWidth = .6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }   // fibres
+					const img = g.getImageData(0, 0, W, H), d = img.data; for (let i = 0; i < d.length; i += 4) { const n = (rnd() - .5) * 14; if (d[i + 3] === 0) { d[i] = 128 + n * 4; d[i + 1] = 124 + n * 4; d[i + 2] = 112 + n * 4; d[i + 3] = 14; } else { d[i] += n; d[i + 1] += n; d[i + 2] += n; } } g.putImageData(img, 0, 0);   // grain
+					document.documentElement.style.setProperty('--up-paper', `url(${cv.toDataURL()})`);
+				})();
+				// The first band's cuts follow every slot a print could lie in; the offcuts are (column, row, width, height, which way each is brushed).
+				const CUT_SLOTS = [[0,0,5],[5,0,5],[0,5,5],[5,5,5],[10,0,3],[10,3,3],[10,6,3],[0,11,13],[0,24,8],[8,24,5],[8,29,3],[11,29,2],[5,32,8],[0,32,5],[0,37,3],[3,37,2]];
+				const OFFCUTS = [[-LANE,-TOP,LANE,TOP+ROWS,'left'],[0,-TOP,13,TOP,'up'],[10,9,3,1,'right'],[0,10,13,1,'right'],[11,31,2,1,'right'],[3,39,2,1,'right']];
+				const LONG = [0, 10, 11, 24, 32];              // cuts across the whole band
+				const pieces = [...prints.querySelectorAll('.up-print')].filter(i => i.offsetTop >= Y0 * u - 1 && i.offsetTop < (Y0 + ROWS) * u - 1);
+				pieces.forEach(i => { i.classList.add('p'); i.style.setProperty('--px', -(i.offsetLeft + LANE * u) + 'px'); i.style.setProperty('--py', -(i.offsetTop - Y0 * u + TOP * u) + 'px'); });   // each piece shows its own part of the sheet
+				// a slot of the sheet that holds no print is paper too, and is brushed off with the offcuts
+				const filled = new Set(pieces.map(i => Math.round(i.offsetLeft / u) + ',' + Math.round(i.offsetTop / u - Y0)));
+				for (const [x, y, s] of CUT_SLOTS) if (!filled.has(x + ',' + y)) OFFCUTS.push([x, y, s, s, 'right']);
+				const offcuts = OFFCUTS.map(([x, y, w, h, way]) => { const d = document.createElement('div'); d.className = 'up-off'; d.dataset.way = way;
+					Object.assign(d.style, { left: x * u + 'px', top: (Y0 + y) * u + 'px', width: w * u + 'px', height: h * u + 'px' }); d.style.setProperty('--px', -(x + LANE) * u + 'px'); d.style.setProperty('--py', -(y + TOP) * u + 'px'); prints.append(d); return d; });
+				function cut(x, y, len, across, delay, dur) {  // one cut, from where the knife starts to where it stops
+					const line = document.createElement('div'); line.className = 'up-cut'; line.innerHTML = '<div class="s"></div><div class="k"><u></u></div>';
+					Object.assign(line.style, { left: x * u + 'px', top: (Y0 + y) * u + 'px', width: len * u + 'px', transform: across ? 'none' : 'rotate(90deg)' });
+					prints.append(line); const o = { delay, duration: dur, fill: 'both', easing: 'cubic-bezier(.5,0,.25,1)' };
+					anims.push(line.animate([{ clipPath: 'inset(-4px 100% -4px 0)' }, { clipPath: 'inset(-4px 0 -4px 0)' }], o));                 // the cut reaches as far as the knife has gone
+					anims.push(line.lastChild.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${len * u}px)` }], o));           // the opened, lifted zone travels with the knife
+					anims.push(line.lastChild.animate([{ opacity: 1 }, { opacity: 0 }], { delay: delay + dur, duration: 140, fill: 'both' }));    // the knife leaves: the paper settles together
+				}
+				function part() {                              // the pieces come apart by moving: outward from the middle, each with a small shift and turn of its own
+					document.body.classList.remove('up-intro');
+					// the hairlines fade while the movement opens real gaps in their place, so nothing blinks between the cutting and the parting
+					prints.querySelectorAll('.up-cut').forEach(e => { e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, fill: 'forwards' }); timers.push(setTimeout(() => e.remove(), 400)); });
+					const mx = 6.5 * u, my = (Y0 + 13) * u;
+					pieces.forEach(p => { const cx = p.offsetLeft + p.offsetWidth / 2, cy = p.offsetTop + p.offsetHeight / 2;
+						const dx = (cx - mx) * .022 + (rnd() - .5) * 4, dy = (cy - my) * .014 + (rnd() - .5) * 4, r = (rnd() - .5) * 2.8, there = `translate(${dx}px,${dy}px) rotate(${r}deg)`;
+						anims.push(p.animate([{ transform: 'none', easing: 'cubic-bezier(.3,0,.3,1)' }, { transform: there, offset: .36, easing: 'linear' }, { transform: there, offset: .56, easing: 'ease-in-out' }, { transform: 'none' }], { duration: 1250 })); });
+					// as the pieces are squared up, each is trimmed back to its print size, so the gaps the movement opened never close
+					timers.push(setTimeout(() => document.body.classList.remove('up-tight'), 680));
+					// the offcuts are lifted (they gain a shadow) and brushed off the page, one after another, turning as they go
+					const W = window.innerWidth, H = window.innerHeight, shadow = '0 6px 11px rgba(0,0,0,.38)';
+					offcuts.forEach((d, k) => { const way = d.dataset.way, far = way === 'left' ? [-W * .5, 30] : way === 'up' ? [W * .5, -H * .28] : [W * 1.15, (rnd() - .3) * 70], turn = (way === 'left' ? -1 : 1) * (way === 'right' ? 20 + rnd() * 20 : 7);
+						anims.push(d.animate([{ transform: 'none', boxShadow: '0 0 0 rgba(0,0,0,0)' }, { transform: `translate(${far[0] * .07}px,${far[1] * .07}px) rotate(${turn * .12}deg)`, boxShadow: shadow, offset: .22 }, { transform: `translate(${far[0] * .5}px,${far[1] * .5}px) rotate(${turn * .55}deg)`, boxShadow: shadow, offset: .7 }, { transform: `translate(${far[0]}px,${far[1]}px) rotate(${turn}deg)`, boxShadow: shadow }], { delay: 60 + Math.min(k, 6) * 85, duration: way === 'right' ? 620 : 760, fill: 'forwards', easing: 'cubic-bezier(.3,0,.8,.6)' })); });
+				}
+				function finish(skipped) {                     // squared up: the images come up, the strip is pushed in, the drift begins
+					if (cutDone) return; cutDone = true; timers.forEach(clearTimeout);
+					if (skipped) anims.forEach(a => a.finish());
+					prints.querySelectorAll('.up-cut' + (skipped ? ',.up-off' : '')).forEach(e => e.remove());
+					document.body.classList.remove('up-intro', 'up-blank', 'up-tight', 'up-nostrip');
+					if (!skipped) strip.animate([{ transform: 'translateX(-125%) rotate(-1.2deg)', easing: 'cubic-bezier(.25,.6,.3,1)' }, { transform: 'translateX(5px) rotate(.5deg)', offset: .66, easing: 'ease-in-out' }, { transform: 'translateX(-1px) rotate(-.1deg)', offset: .86, easing: 'ease-out' }, { transform: 'none' }], { duration: 750 });   // pushed in from the left, a little past its lane, nudged back square
+					setTimeout(() => { drifting = true; held = 0; pieces.forEach(p => p.classList.remove('p')); prints.querySelectorAll('.up-off').forEach(e => e.remove()); document.documentElement.style.removeProperty('--up-paper'); }, 1400);   // the paper is no longer needed
+				}
+				const START = 450, DUR = 750;                  // a still moment, then every cut at once
+				cut(0, -TOP, TOP + ROWS, false, START, DUR);   // the long cut that frees the strip's lane
+				for (const y of LONG) cut(0, y, 13, true, START, DUR);
+				const done = new Set();
+				for (const [x, y, s] of CUT_SLOTS) for (const [cx, cy, across] of [[x + s, y, false], [x, y + s, true]]) {
+					const key = cx + ',' + cy + ',' + across; if (done.has(key)) continue; done.add(key);
+					if (across ? LONG.includes(cy) || cy >= ROWS : cx >= 13) continue;
+					cut(cx, cy, s, across, START + (done.size % 5) * 28, DUR);   // starts a few hundredths of a second apart, so it does not look machine-made
+				}
+				timers.push(setTimeout(part, START + DUR + 60));                 // as the last knife stops, the pieces begin to move: one motion, not two
+				timers.push(setTimeout(() => finish(false), START + DUR + 1330));
+			}
+		})();
 	</script>
 
 		</body>
