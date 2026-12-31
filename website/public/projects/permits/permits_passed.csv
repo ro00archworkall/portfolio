@@ -156,6 +156,7 @@ Subject to Field Inspection.",2026-03-09,2025-12-29,R2,40000.0,Buffalo Charles,3
 22023991-0,18277 Sorrento St,1,2026,Residential Rehab,One Family,Single_or_Two_Family_House,2.0,475.97,Exterior renovations (roofing) per provided documents. (Subject to field approval.),2026-03-30,2026-03-20,R1,8000.0,Schulze,2,48235
 22060701.,11367 Mettetal St,1,2026,Residential Rehab,One Family,Single_or_Two_Family_House,1.0,271.43,Replace gutters and downspouts per provided documents. (Subject to field approval.),2026-03-30,2026-03-10,R1,1500.0,Joy Community,7,48227
 02005834.,20470 Picadilly Rd,1,2026,Residential Rehab,One Family,Single_or_Two_Family_House,2.0,1129.16,Interior renovations per documents. (Subject to field approval.),2026-03-31,2026-03-31,R1,28000.0,Green Acres,2,48221
+04003793.,4254 4th St,1,2026,New,One Family,Single_or_Two_Family_House,2.0,1500.2,"Per BZA #00-26, Construct New 2 Story 3 Bed 2.5 Bath Single-Family Dwelling on Slab Foundation to Code per plans. Subject to Field Approval.",2026-03-31,2026-02-11,R2,150000.0,Midtown,6,48201
 22033011.,19497 Lesure St,1,2026,Residential Rehab,One Family,Single_or_Two_Family_House,2.0,305.52,Exterior renovations (roofing/gutters) per documents. (Subject to field approval.),2026-04-01,2026-03-26,R1,3000.0,Schaefer 7/8 Lodge,2,48235
 19004930.,2526 Cadillac Blvd,1,2026,Residential Rehab,One Family,One Family,2.0,714.6,"Exterior alterations as per documents. 
 (Subject to Field Approval. Separate permits are required for all trade works.)",2026-04-02,2026-03-23,,15000.0,East Village,4,48214
@@ -219,7 +220,6 @@ Subject to Field Approval.",2026-05-02,2025-02-11,R2,95000.0,Springwells,6,48209
 10000650.003L,2127 Merrick St,1,2026,Residential Rehab,One Family,Single_or_Two_Family_House,2.0,2036.77,"Interior/Exterior alterations per documents 
 (Separate trades permits required)
 (Subject to Field Approval.)",2026-05-04,2026-02-16,R2,65000.0,Woodbridge,5,48208
-04003793.,4254 4th St,1,2026,New,One Family,Single_or_Two_Family_House,2.0,4286.29,"Per BZA #00-26, Construct New 2 Story 3 Bed 2.5 Bath Single-Family Dwelling on Slab Foundation to Code per plans. Subject to Field Approval.",2026-05-05,2026-02-11,R2,150000.0,Midtown,6,48201
 08005747.,7383 Churchill St,2,2026,Residential Rehab,Two Family,Single_or_Two_Family_House,2.0,987.32,Exterior renovations (roofing) per documents. (Subject to field approval.),2026-05-06,2026-05-06,R2,22100.0,Virginia Park Community,5,48206
 16023582.,8515 Prairie St,1,2026,Residential Rehab,One Family,Single_or_Two_Family_House,2.0,782.78,Exterior renovations per provided documents. (Subject to field approval.),2026-05-12,2026-05-01,R2,16520.0,Midwest,6,48204
 22070933.,7500 Archdale St,1,2026,New,One Family,Single_or_Two_Family_House,2.0,1276.07,"Construct New Single Family 2-story residence with 3-bedrooms and 1.5 bathrooms, 1192 GSF & Site Work per provided plans & documents. 
@@ -416,3 +416,4 @@ Subject to Field Approval, and SLU Grant Conditions.",2026-12-17,2026-08-20,B4,3
 09004424.002,"1901 E Lafayette St|1044 Friends Drive. Construct Superstructure of 1,618 sq ft, 2 Bed, 2.5 Bath 3 Story Townhouse w/Roof Terrace & attached Garage per plans. See BLD2020-05151 for Foundation & Site Plan. Subject to Field Approval.",1,2026,New,Townhouse,Townhouse,3.0,5379.11,"AKA 1044 Friends Drive. Construct Superstructure of 1,618 sq ft, 2 Bed, 2.5 Bath 3 Story Townhouse w/Roof Terrace & attached Garage per plans. See BLD2020-05151 for Foundation & Site Plan. Subject to Field Approval.",2026-12-22,2025-09-17,R6,184000.0,Elmwood Park,5,48207
 16019312.,20059 Stoepel St,1,2026,Addition,One Family,Single_or_Two_Family_House,2.0,1178.52,"Interior/Exterior alterations Construct a 2nd fl. Addition per plans.
 (Subject to Field Approval.)",2026-12-29,2026-10-30,R1,30000.0,Garden Homes,2,48221
+19000175.,8755 Saint Paul St,1,2026,New,One Family,Single_or_Two_Family_House,2.0,7763.79,"Construct New, 20' x 48', 3 Bed 3.5 Bath 2 Story Single-Family Dwelling on Basement Foundation to Code per plans. Subject to Field Approval.",2026-12-30,2026-10-20,R2,275000.0,East Village,4,48214
